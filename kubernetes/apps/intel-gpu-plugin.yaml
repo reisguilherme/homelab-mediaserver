@@ -18,6 +18,7 @@ spec:
       nodeSelector:
         kubernetes.io/arch: amd64
         kubernetes.io/os: linux
+        kubernetes.io/hostname: homelab-k3s
       containers:
         - name: intel-gpu-plugin
           image: intel/intel-gpu-plugin:0.37.0
