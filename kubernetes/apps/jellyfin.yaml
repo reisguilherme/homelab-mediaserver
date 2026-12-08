@@ -16,6 +16,8 @@ spec:
         app.kubernetes.io/name: jellyfin
     spec:
       restartPolicy: Always
+      nodeSelector:
+        kubernetes.io/hostname: homelab-k3s
       securityContext:
         runAsUser: 1000
         runAsGroup: 1000
@@ -49,23 +51,156 @@ spec:
               fi
 
               encoding=/config/config/encoding.xml
+              dbconf=/config/config/database.xml
               tmp=$(mktemp "${encoding}.XXXXXX")
-              trap 'rm -f "$tmp"' EXIT
+              dbtmp=$(mktemp "${dbconf}.XXXXXX")
+              trap 'rm -f "$tmp" "$dbtmp"' EXIT
+
               if [ -f "$encoding" ]; then
-                sed -E \
-                  -e 's~^([[:space:]]*<HardwareAccelerationType>)[^<]*(</HardwareAccelerationType>[[:space:]]*)$~\1qsv\2~' \
-                  -e 's~^([[:space:]]*<EnableHardwareEncoding>)[^<]*(</EnableHardwareEncoding>[[:space:]]*)$~\1true\2~' "$encoding" > "$tmp"
+                awk '
+                  BEGIN {
+                    skip_codecs = 0
+                    wrote_codecs = 0
+                    tags["HardwareAccelerationType"] = "qsv"
+                    tags["EnableHardwareEncoding"] = "true"
+                    tags["EnableVppTonemapping"] = "true"
+                    tags["EnableTonemapping"] = "false"
+                    tags["EnableIntelLowPowerH264HwEncoder"] = "true"
+                    tags["EnableIntelLowPowerHevcHwEncoder"] = "true"
+                    tags["AllowHevcEncoding"] = "true"
+                    tags["EnableDecodingColorDepth10Hevc"] = "true"
+                    tags["EnableDecodingColorDepth10Vp9"] = "true"
+                    tags["EnableDecodingColorDepth10HevcRext"] = "true"
+                    tags["EnableDecodingColorDepth12HevcRext"] = "true"
+                  }
+                  function emit_codecs() {
+                    print "  <HardwareDecodingCodecs>"
+                    print "    <string>h264</string>"
+                    print "    <string>hevc</string>"
+                    print "    <string>mpeg2video</string>"
+                    print "    <string>vc1</string>"
+                    print "    <string>vp9</string>"
+                    print "    <string>av1</string>"
+                    print "  </HardwareDecodingCodecs>"
+                    wrote_codecs = 1
+                  }
+                  skip_codecs {
+                    if ($0 ~ /<\/HardwareDecodingCodecs>/) skip_codecs = 0
+                    next
+                  }
+                  /^[[:space:]]*<HardwareDecodingCodecs[[:space:]]*\/>[[:space:]]*$/ {
+                    emit_codecs()
+                    next
+                  }
+                  /^[[:space:]]*<HardwareDecodingCodecs>[[:space:]]*$/ {
+                    emit_codecs()
+                    skip_codecs = 1
+                    next
+                  }
+                  /^[[:space:]]*<\/EncodingOptions>[[:space:]]*$/ {
+                    for (t in tags) {
+                      if (!seen[t]) printf "  <%s>%s</%s>\n", t, tags[t], t
+                    }
+                    if (!wrote_codecs) emit_codecs()
+                    print $0
+                    next
+                  }
+                  {
+                    matched = 0
+                    for (t in tags) {
+                      pat = "^[[:space:]]*<" t ">[^<]*</" t ">[[:space:]]*$"
+                      if ($0 ~ pat) {
+                        printf "  <%s>%s</%s>\n", t, tags[t], t
+                        seen[t] = 1
+                        matched = 1
+                        break
+                      }
+                    }
+                    if (!matched) print $0
+                  }
+                ' "$encoding" > "$tmp"
                 chmod --reference="$encoding" "$tmp"
               else
-                printf '%s\n' '<EncodingOptions>' '  <HardwareAccelerationType>qsv</HardwareAccelerationType>' \
-                  '  <EnableHardwareEncoding>true</EnableHardwareEncoding>' '</EncodingOptions>' > "$tmp"
+                cat > "$tmp" <<'EOF'
+              <?xml version="1.0" encoding="utf-8"?>
+              <EncodingOptions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+                <HardwareAccelerationType>qsv</HardwareAccelerationType>
+                <EnableHardwareEncoding>true</EnableHardwareEncoding>
+                <EnableVppTonemapping>true</EnableVppTonemapping>
+                <EnableTonemapping>false</EnableTonemapping>
+                <EnableIntelLowPowerH264HwEncoder>true</EnableIntelLowPowerH264HwEncoder>
+                <EnableIntelLowPowerHevcHwEncoder>true</EnableIntelLowPowerHevcHwEncoder>
+                <AllowHevcEncoding>true</AllowHevcEncoding>
+                <EnableDecodingColorDepth10Hevc>true</EnableDecodingColorDepth10Hevc>
+                <EnableDecodingColorDepth10Vp9>true</EnableDecodingColorDepth10Vp9>
+                <EnableDecodingColorDepth10HevcRext>true</EnableDecodingColorDepth10HevcRext>
+                <EnableDecodingColorDepth12HevcRext>true</EnableDecodingColorDepth12HevcRext>
+                <HardwareDecodingCodecs>
+                  <string>h264</string>
+                  <string>hevc</string>
+                  <string>mpeg2video</string>
+                  <string>vc1</string>
+                  <string>vp9</string>
+                  <string>av1</string>
+                </HardwareDecodingCodecs>
+              </EncodingOptions>
+              EOF
               fi
-              if [ "$(grep -Ec '^[[:space:]]*<HardwareAccelerationType>qsv</HardwareAccelerationType>[[:space:]]*$' "$tmp")" != 1 ] ||
-                 [ "$(grep -Ec '^[[:space:]]*<EnableHardwareEncoding>true</EnableHardwareEncoding>[[:space:]]*$' "$tmp")" != 1 ]; then
-                echo "Expected both Quick Sync settings in Jellyfin encoding.xml" >&2
+
+              for expected in \
+                '<HardwareAccelerationType>qsv</HardwareAccelerationType>' \
+                '<EnableHardwareEncoding>true</EnableHardwareEncoding>' \
+                '<EnableVppTonemapping>true</EnableVppTonemapping>' \
+                '<EnableTonemapping>false</EnableTonemapping>' \
+                '<EnableIntelLowPowerH264HwEncoder>true</EnableIntelLowPowerH264HwEncoder>' \
+                '<EnableIntelLowPowerHevcHwEncoder>true</EnableIntelLowPowerHevcHwEncoder>' \
+                '<AllowHevcEncoding>true</AllowHevcEncoding>' \
+                '<EnableDecodingColorDepth10Hevc>true</EnableDecodingColorDepth10Hevc>' \
+                '<EnableDecodingColorDepth10Vp9>true</EnableDecodingColorDepth10Vp9>' \
+                '<EnableDecodingColorDepth10HevcRext>true</EnableDecodingColorDepth10HevcRext>' \
+                '<EnableDecodingColorDepth12HevcRext>true</EnableDecodingColorDepth12HevcRext>' \
+                '<string>h264</string>' \
+                '<string>hevc</string>' \
+                '<string>mpeg2video</string>' \
+                '<string>vc1</string>' \
+                '<string>vp9</string>' \
+                '<string>av1</string>'; do
+                if [ "$(grep -Fc "$expected" "$tmp")" != 1 ]; then
+                  echo "Expected $expected in Jellyfin encoding.xml" >&2
+                  exit 1
+                fi
+              done
+              cmp -s "$tmp" "$encoding" || mv "$tmp" "$encoding"
+
+              if [ -f "$dbconf" ]; then
+                awk '
+                  /^[[:space:]]*<LockingBehavior>[^<]*<\/LockingBehavior>[[:space:]]*$/ {
+                    print "  <LockingBehavior>Optimistic</LockingBehavior>"
+                    seen = 1
+                    next
+                  }
+                  /^[[:space:]]*<\/DatabaseConfigurationOptions>[[:space:]]*$/ {
+                    if (!seen) print "  <LockingBehavior>Optimistic</LockingBehavior>"
+                    print $0
+                    next
+                  }
+                  { print $0 }
+                ' "$dbconf" > "$dbtmp"
+                chmod --reference="$dbconf" "$dbtmp"
+              else
+                cat > "$dbtmp" <<'EOF'
+              <?xml version="1.0" encoding="utf-8"?>
+              <DatabaseConfigurationOptions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+                <DatabaseType>Jellyfin-SQLite</DatabaseType>
+                <LockingBehavior>Optimistic</LockingBehavior>
+              </DatabaseConfigurationOptions>
+              EOF
+              fi
+              if [ "$(grep -Ec '^[[:space:]]*<LockingBehavior>Optimistic</LockingBehavior>[[:space:]]*$' "$dbtmp")" != 1 ]; then
+                echo "Expected Optimistic LockingBehavior in Jellyfin database.xml" >&2
                 exit 1
               fi
-              cmp -s "$tmp" "$encoding" || mv "$tmp" "$encoding"
+              cmp -s "$dbtmp" "$dbconf" || mv "$dbtmp" "$dbconf"
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
