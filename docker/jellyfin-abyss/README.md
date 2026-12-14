@@ -24,17 +24,17 @@ de gerar qualquer arquivo, confere os bytes de todas as fontes e os pontos de
 alteração. `runtime/` é versionado para que o build não precise de Python.
 
 ```sh
-python3 deploy/abyss/prepare.py --check
-docker build --tag homeserver-jellyfin-abyss:12.2-2f809171-r6 deploy/abyss
+python3 docker/jellyfin-abyss/prepare.py --check
+docker build --tag homeserver-jellyfin-abyss:verify docker/jellyfin-abyss
 ```
 
 Para regenerar depois de alterar transformações revisadas:
 
 ```sh
-python3 deploy/abyss/prepare.py
-python3 deploy/abyss/prepare.py --check
-node deploy/abyss/test-defaults.mjs
-node deploy/abyss/test-runtime.mjs deploy/abyss/runtime
+python3 docker/jellyfin-abyss/prepare.py
+python3 docker/jellyfin-abyss/prepare.py --check
+node docker/jellyfin-abyss/test-defaults.mjs
+node docker/jellyfin-abyss/test-runtime.mjs docker/jellyfin-abyss/runtime
 ```
 
 O contexto Docker contém apenas os assets preparados. O build usa a imagem
@@ -84,6 +84,6 @@ A `r4` inicializava somente layouts ausentes: um navegador já configurado como
 conferida a migração Modern → desktop Legacy e Auto → mobile Legacy, marcador `1` e
 preservação de uma escolha Modern posterior ao recarregar. Fontes, Spotlight,
 backdrop e login/logout passaram nos dois contextos, sem erros de página.
-O upstream declara testes com Jellyfin 12.1; o uso em 12.2 exige validação no
+O upstream declara testes com Jellyfin 12.1; o uso em versões posteriores exige validação no
 navegador. Testes locais de empacotamento e JavaScript não comprovam reprodução,
 renderização, isolamento de rede ou aceitação no servidor.

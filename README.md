@@ -18,16 +18,15 @@ Stack nativa de streaming e automação de mídia para o cluster **K3s + FluxCD*
 | `recyclarr` | CronJob de perfis Trash Guides (1080p + Dual-Áudio/PT-BR) | ConfigMap sincronizado via GitOps |
 | `arr-mcp` | Ponte MCP para `spoke-hermes` (escrita c/ confirmação) e `spoke-dashboard` (leitura) | Interno ClusterIP `:6060` + `media-mcp.greis.dev.br` (SSO Hub) |
 
-## Validação e Build Local
+## Validação e publicação do Jellyfin
 
 ```bash
 node scripts/validate.mjs
+python3 docker/jellyfin-abyss/prepare.py --check
 node docker/jellyfin-abyss/test-defaults.mjs
 node docker/jellyfin-abyss/test-runtime.mjs docker/jellyfin-abyss/runtime
 ```
 
-Para construir a imagem local do Jellyfin com tema Abyss na `VM 200` durante o cutover:
+O [workflow do Abyss](.github/workflows/jellyfin-abyss.yml) valida o tema e constrói a imagem nos PRs que modificam o build. Na `main`, publica em `ghcr.io/reisguilherme/homeserver-jellyfin-abyss` e atualiza juntos os dois digests do [Deployment](kubernetes/apps/jellyfin.yaml). O Flux aplica o commit. O pacote permite pull anônimo. Se a visibilidade mudar, provisionar um Secret de leitura via SOPS no namespace antes de promover outro digest.
 
-```bash
-docker build -t homeserver-jellyfin-abyss:12.2-2f809171-r6 docker/jellyfin-abyss
-```
+Ao atualizar a base, revisar o HTML upstream e os pontos de injeção e sincronizar o digest e o SHA-256 do índice no Dockerfile e no [manifesto do tema](docker/jellyfin-abyss/manifest.json). Se a validação falhar, a promoção fica bloqueada.

@@ -84,7 +84,9 @@ jobs:
           docker push "$IMAGE:$GITHUB_SHA"
           ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")
           [[ "$ref" =~ ^ghcr\.io/reisguilherme/homeserver-jellyfin-abyss@sha256:[0-9a-f]{64}$ ]]
-          docker buildx imagetools inspect "$ref" > "$RUNNER_TEMP/manifest.txt"
+          # The namespace has no registry credentials. Confirm anonymous access before promotion.
+          mkdir -p "$RUNNER_TEMP/anonymous"
+          docker --config "$RUNNER_TEMP/anonymous" manifest inspect "$ref" > "$RUNNER_TEMP/manifest.json"
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           echo "$ref" >> "$GITHUB_STEP_SUMMARY"
 
@@ -115,12 +117,8 @@ jobs:
           if (!/^ghcr\.io\/reisguilherme\/homeserver-jellyfin-abyss@sha256:[0-9a-f]{64}$/.test(ref)) throw Error('Unverified digest');
           const images = [...src.matchAll(/^ +image: (\S+) *$/gm)].map(m => m[1]);
           if (images.length !== 2 || images[0] !== images[1]) throw Error('Expected two identical Jellyfin images');
-          if (images[0].startsWith('homeserver-jellyfin-abyss:')) {
-            console.log('First promotion requires a verified cluster pull credential.');
-          } else {
-            if (!/^ghcr\.io\/reisguilherme\/homeserver-jellyfin-abyss@sha256:[0-9a-f]{64}$/.test(images[0])) throw Error('Unexpected image');
-            fs.writeFileSync(file, src.replace(/^( +image: )\S+ *$/gm, '$1' + ref));
-          }
+          if (!/^(?:ghcr\.io\/reisguilherme\/homeserver-jellyfin-abyss@sha256:[0-9a-f]{64}|homeserver-jellyfin-abyss:12\.2-2f809171-r6)$/.test(images[0])) throw Error('Unexpected image');
+          fs.writeFileSync(file, src.replace(/^( +image: )\S+ *$/gm, '$1' + ref));
           JS
           if git diff --quiet -- "$manifest"; then exit 0; fi
           node scripts/validate.mjs
