@@ -78,16 +78,6 @@ spec:
                 name: prowlarr
                 port:
                   number: 9696
-    - host: bazarr.greis.dev.br
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: bazarr
-                port:
-                  number: 6767
     - host: qbittorrent.greis.dev.br
       http:
         paths:
@@ -98,6 +88,39 @@ spec:
                 name: qbittorrent
                 port:
                   number: 8080
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: bazarr-https
+  namespace: spoke-mediaserver
+spec:
+  headers:
+    # The Hub terminates TLS. Socket.IO checks the browser origin against this scheme.
+    customRequestHeaders:
+      X-Forwarded-Proto: https
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: bazarr
+  namespace: spoke-mediaserver
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: spoke-mediaserver-hub-only@kubernetescrd,spoke-mediaserver-bazarr-https@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: bazarr.greis.dev.br
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: bazarr
+                port:
+                  number: 6767
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress

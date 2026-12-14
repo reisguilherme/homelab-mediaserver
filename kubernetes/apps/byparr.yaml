@@ -22,6 +22,8 @@ spec:
           env:
             - name: TZ
               value: America/Sao_Paulo
+            - name: INVISIBLE_DOWNLOAD_DEADLINE
+              value: "45"
           ports:
             - name: http
               containerPort: 8191
@@ -32,6 +34,13 @@ spec:
             limits:
               # Concurrent Firefox sessions share this budget with the existing tmpfs.
               memory: 1664Mi
+          # Byparr downloads GeoIP before opening the socket. Allow retries on a slow link.
+          startupProbe:
+            tcpSocket:
+              port: 8191
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 60
           livenessProbe:
             tcpSocket:
               port: 8191

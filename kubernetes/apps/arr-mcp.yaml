@@ -22,7 +22,7 @@ spec:
         fsGroup: 1000
       initContainers:
         - name: render-config
-          image: ghcr.io/bardesss/arr-mcp:2.2.2@sha256:3435d987a5e745b997cd431bf17dbf3b5e01b05affae6b56c004cde8cfb36f38
+          image: ghcr.io/bardesss/arr-mcp:2.8.1@sha256:a19226acca5718df6a82f26834aeb02e4e7f404f9d9cafa880407a2e4172ad6a
           command:
             - node
             - --input-type=module
@@ -78,7 +78,7 @@ spec:
               mountPath: /config
       containers:
         - name: arr-mcp
-          image: ghcr.io/bardesss/arr-mcp:2.2.2@sha256:3435d987a5e745b997cd431bf17dbf3b5e01b05affae6b56c004cde8cfb36f38
+          image: ghcr.io/bardesss/arr-mcp:2.8.1@sha256:a19226acca5718df6a82f26834aeb02e4e7f404f9d9cafa880407a2e4172ad6a
           env:
             - name: TZ
               value: America/Sao_Paulo

@@ -30,6 +30,9 @@ spec:
               value: "@none"
             - name: DYNACONF_GENERAL__BASE_URL
               value: '@json ""'
+            # Restrict Host to the SSO route, the Kubernetes Service and local diagnostics.
+            - name: DYNACONF_GENERAL__ALLOWED_HOSTS
+              value: '@json ["bazarr.greis.dev.br","bazarr","bazarr.spoke-mediaserver","bazarr.spoke-mediaserver.svc","bazarr.spoke-mediaserver.svc.cluster.local","localhost","127.0.0.1","::1"]'
             - name: DYNACONF_RADARR__IP
               value: radarr
             - name: DYNACONF_RADARR__PORT
