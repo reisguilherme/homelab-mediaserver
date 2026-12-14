@@ -39,18 +39,23 @@ spec:
               memory: 256Mi
             limits:
               memory: 512Mi
+          # Keep the health check local even when Seerr checks for updates in the UI.
           livenessProbe:
             httpGet:
-              path: /api/v1/status
+              path: /api/v1/status?checkUpdateAvailable=false
               port: 5055
             initialDelaySeconds: 30
-            periodSeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 4
           readinessProbe:
             httpGet:
-              path: /api/v1/status
+              path: /api/v1/status?checkUpdateAvailable=false
               port: 5055
             initialDelaySeconds: 15
             periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 2
           volumeMounts:
             - name: config
               mountPath: /app/config

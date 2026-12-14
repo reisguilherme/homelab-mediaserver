@@ -28,9 +28,10 @@ spec:
           resources:
             requests:
               cpu: 100m
-              memory: 256Mi
+              memory: 512Mi
             limits:
-              memory: 1280Mi
+              # Concurrent Firefox sessions share this budget with the existing tmpfs.
+              memory: 1664Mi
           livenessProbe:
             tcpSocket:
               port: 8191
