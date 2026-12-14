@@ -1,0 +1,114 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "enabledManagers": [
+    "dockerfile",
+    "kubernetes"
+  ],
+  "includePaths": [
+    "kubernetes/apps/*.yaml",
+    "docker/jellyfin-abyss/Dockerfile"
+  ],
+  "dependencyDashboard": {
+    "enabled": false
+  },
+  "automerge": false,
+  "autoApprove": false,
+  "pinDigests": true,
+  "separateMajorMinor": true,
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 3,
+  "timezone": "America/Sao_Paulo",
+  "kubernetes": {
+    "managerFilePatterns": [
+      "/^kubernetes/apps/[^/]+\\.yaml$/"
+    ]
+  },
+  "packageRules": [
+    {
+      "matchDatasources": [
+        "kubernetes-api"
+      ],
+      "enabled": false
+    },
+    {
+      "matchPackageNames": [
+        "ghcr.io/reisguilherme/homeserver-jellyfin-abyss"
+      ],
+      "enabled": false
+    },
+    {
+      "matchFileNames": [
+        "kubernetes/apps/{radarr,sonarr,prowlarr,bazarr,byparr,recyclarr}.yaml"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "PVR and indexers"
+    },
+    {
+      "matchFileNames": [
+        "kubernetes/apps/{seerr,arr-mcp}.yaml"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "Media services"
+    },
+    {
+      "matchFileNames": [
+        "docker/jellyfin-abyss/Dockerfile"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "Jellyfin base"
+    },
+    {
+      "matchFileNames": [
+        "kubernetes/apps/intel-gpu-plugin.yaml"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "Intel GPU"
+    },
+    {
+      "matchFileNames": [
+        "kubernetes/apps/qbittorrent.yaml"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "groupName": "BitTorrent"
+    },
+    {
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": null,
+      "automerge": false,
+      "autoApprove": false
+    }
+  ],
+  "ignorePaths": [
+    "kubernetes/apps/jellyfin.yaml"
+  ]
+}
