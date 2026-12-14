@@ -25,7 +25,7 @@ spec:
         supplementalGroups: [44, 992] # video and render on homelab-k3s
       initContainers:
         - name: configure-jellyfin
-          image: homeserver-jellyfin-abyss:12.2-2f809171-r6
+          image: ghcr.io/reisguilherme/homeserver-jellyfin-abyss@sha256:79b4cccc337a30d8b605ac84e6e3d168072f249bae244ee044531db9d7a2cfda
           imagePullPolicy: IfNotPresent
           command:
             - /bin/sh
@@ -216,7 +216,7 @@ spec:
               mountPath: /config
       containers:
         - name: jellyfin
-          image: homeserver-jellyfin-abyss:12.2-2f809171-r6
+          image: ghcr.io/reisguilherme/homeserver-jellyfin-abyss@sha256:79b4cccc337a30d8b605ac84e6e3d168072f249bae244ee044531db9d7a2cfda
           imagePullPolicy: IfNotPresent
           env:
             - name: TZ
