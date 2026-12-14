@@ -1,8 +1,8 @@
 {
   "repository": "https://github.com/AumGupta/abyss-jellyfin",
   "commit": "2f809171ed7f3a34b5e78297608b5f2b63dd3f0f",
-  "base_image": "jellyfin/jellyfin@sha256:357724bf0ae27a672c7cbaa899db2d9abeb13dbd8657ccce750258a4c059d037",
-  "base_index_sha256": "692ac1582fd119b0ec4712de52ec3fc82375bcd844741467df050372ccde5b40",
+  "base_image": "jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771",
+  "base_index_sha256": "f8d7c4eb88b794b9e1de05dfe68da51283ebbdaf70717462400d17d47a186373",
   "font_sources": {
     "material_icons_package": "https://cdn.jsdelivr.net/npm/material-icons@1.13.12/package.json",
     "material-icons-round.woff2": "https://cdn.jsdelivr.net/npm/material-icons@1.13.12/iconfont/material-icons-round.woff2",

@@ -1,0 +1,131 @@
+name: Jellyfin Abyss
+on:
+  pull_request:
+    paths:
+      - 'docker/jellyfin-abyss/**'
+      - '.github/workflows/jellyfin-abyss.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'docker/jellyfin-abyss/**'
+      - '.github/workflows/jellyfin-abyss.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: jellyfin-abyss-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/reisguilherme/homeserver-jellyfin-abyss
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: node scripts/validate.mjs
+      - name: Verify offline assets and browser behavior
+        run: |
+          python3 docker/jellyfin-abyss/prepare.py --check
+          node docker/jellyfin-abyss/test-defaults.mjs
+          node docker/jellyfin-abyss/test-runtime.mjs docker/jellyfin-abyss/runtime
+
+  pull-request-build:
+    needs: verify
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - &build
+        name: Build with the reviewed upstream index and verify injected assets
+        run: |
+          docker build --pull --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --tag "$IMAGE:$GITHUB_SHA" docker/jellyfin-abyss
+          docker run --rm --network none --read-only --user 1000:1000 --entrypoint sh \
+            "$IMAGE:$GITHUB_SHA" -ec '
+              cd /jellyfin/jellyfin-web
+              test "$(grep -o data-abyss-defaults index.html | wc -l)" -eq 1
+              test "$(grep -o data-abyss-spotlight index.html | wc -l)" -eq 1
+              cd ui
+              sha256sum -c SHA256SUMS'
+
+  publish:
+    needs: verify
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      ref: ${{ steps.publish.outputs.ref }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - *build
+      - name: Publish the tested image to GHCR
+        id: publish
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$GITHUB_SHA"
+          ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_SHA")
+          [[ "$ref" =~ ^ghcr\.io/reisguilherme/homeserver-jellyfin-abyss@sha256:[0-9a-f]{64}$ ]]
+          docker buildx imagetools inspect "$ref" > "$RUNNER_TEMP/manifest.txt"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "$ref" >> "$GITHUB_STEP_SUMMARY"
+
+  pin:
+    needs: publish
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: main
+      - name: Pin both the init container and the server in a single commit
+        env:
+          PUBLISHED: ${{ needs.publish.outputs.ref }}
+        run: |
+          set -euo pipefail
+          # Do not publish an older build over a newer source revision.
+          git fetch --no-tags origin "$GITHUB_SHA"
+          git diff --exit-code "$GITHUB_SHA" HEAD -- docker/jellyfin-abyss .github/workflows/jellyfin-abyss.yml
+          manifest=kubernetes/apps/jellyfin.yaml
+          node <<'JS'
+          const fs = require('node:fs');
+          const file = 'kubernetes/apps/jellyfin.yaml';
+          const src = fs.readFileSync(file, 'utf8');
+          const ref = process.env.PUBLISHED;
+          if (!/^ghcr\.io\/reisguilherme\/homeserver-jellyfin-abyss@sha256:[0-9a-f]{64}$/.test(ref)) throw Error('Unverified digest');
+          const images = [...src.matchAll(/^ +image: (\S+) *$/gm)].map(m => m[1]);
+          if (images.length !== 2 || images[0] !== images[1]) throw Error('Expected two identical Jellyfin images');
+          if (images[0].startsWith('homeserver-jellyfin-abyss:')) {
+            console.log('First promotion requires a verified cluster pull credential.');
+          } else {
+            if (!/^ghcr\.io\/reisguilherme\/homeserver-jellyfin-abyss@sha256:[0-9a-f]{64}$/.test(images[0])) throw Error('Unexpected image');
+            fs.writeFileSync(file, src.replace(/^( +image: )\S+ *$/gm, '$1' + ref));
+          }
+          JS
+          if git diff --quiet -- "$manifest"; then exit 0; fi
+          node scripts/validate.mjs
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- "$manifest"
+          git commit -m "chore(jellyfin): pin verified Abyss build $GITHUB_SHA"
+          git push origin HEAD:main

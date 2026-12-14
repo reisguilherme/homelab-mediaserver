@@ -181,6 +181,11 @@ def build_assets(package: Path) -> dict[str, bytes]:
     manifest = json.loads((package / "manifest.json").read_text(encoding="utf-8"))
     if manifest["commit"] != COMMIT:
         raise ValueError("integrity: unexpected upstream manifest")
+    dockerfile = (package / "Dockerfile").read_text(encoding="utf-8")
+    if re.findall(r"^FROM (\S+)$", dockerfile, re.M) != [manifest["base_image"]]:
+        raise ValueError("integrity: review the Jellyfin base and index before updating manifest.json")
+    if re.findall(r"index\.html\\n' '([a-f0-9]{64})' \| sha256sum -c -", dockerfile) != [manifest["base_index_sha256"]]:
+        raise ValueError("integrity: the Dockerfile must verify the reviewed Jellyfin index")
     vendor = read_checked_files(package / "vendor", manifest["vendor_sha256"], VENDOR_FILES)
     fonts = read_checked_files(package / "fonts", manifest["font_sha256"], FONT_FILES)
     transformers = {
