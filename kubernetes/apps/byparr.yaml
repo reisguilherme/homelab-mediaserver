@@ -18,7 +18,7 @@ spec:
       restartPolicy: Always
       containers:
         - name: byparr
-          image: ghcr.io/thephaseless/byparr@sha256:874f719518f617d03a60e03411fc5d090647e1a877041e81f8dc965927c7deb6
+          image: ghcr.io/thephaseless/byparr@sha256:874f719518f617d03a60e03411fc5d090647e1a877041e81f8dc965927c7deb6 # renovate: tag=3.0.4
           env:
             - name: TZ
               value: America/Sao_Paulo

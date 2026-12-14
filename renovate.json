@@ -5,7 +5,8 @@
   ],
   "enabledManagers": [
     "dockerfile",
-    "kubernetes"
+    "kubernetes",
+    "custom.regex"
   ],
   "includePaths": [
     "kubernetes/apps/*.yaml",
@@ -19,14 +20,36 @@
   "pinDigests": true,
   "separateMajorMinor": true,
   "prConcurrentLimit": 5,
-  "prHourlyLimit": 3,
+  "prHourlyLimit": 5,
   "timezone": "America/Sao_Paulo",
   "kubernetes": {
     "managerFilePatterns": [
       "/^kubernetes/apps/[^/]+\\.yaml$/"
     ]
   },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Compare the verified release tags of digest-only pods without tracking latest",
+      "managerFilePatterns": ["/^kubernetes/apps/(radarr|byparr)\\.yaml$/"],
+      "matchStrings": [
+        "image: (?<depName>[^\\s@]+)@(?<currentDigest>sha256:[a-f0-9]{64}) # renovate: tag=(?<currentValue>\\S+)"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    }
+  ],
   "packageRules": [
+    {
+      "matchManagers": ["kubernetes"],
+      "matchFileNames": ["kubernetes/apps/{radarr,byparr}.yaml"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["lscr.io/linuxserver/radarr"],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)-ls(?<revision>\\d+)$"
+    },
     {
       "matchDatasources": [
         "kubernetes-api"
