@@ -26,7 +26,17 @@ spec:
                 name: jellyfin
                 port:
                   number: 8096
-    - host: overseer.greis.dev.br
+    - host: jellyseerr.greis.dev.br
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: seerr
+                port:
+                  number: 5055
+    - host: seerr.greis.dev.br
       http:
         paths:
           - path: /

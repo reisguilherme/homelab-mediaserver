@@ -10,7 +10,7 @@ Stack nativa de streaming e automação de mídia para o cluster **K3s + FluxCD*
 | Serviço | Papel | Acesso / Storage |
 |---|---|---|
 | `jellyfin` | Player de mídia com tema Abyss + Intel QuickSync (`/dev/dri`) | `jellyfin.greis.dev.br` + LAN `:8096` \| `/data/media` (**RO**) + `/transcode` NVMe |
-| `seerr` | Portal de pedidos e descoberta | `overseer.greis.dev.br` \| SSD PVC (`local-path`) |
+| `seerr` | Portal de pedidos e descoberta | `jellyseerr.greis.dev.br` / `seerr.greis.dev.br` \| SSD PVC (`local-path`) |
 | `radarr` / `sonarr` | Automação de filmes e séries | `radarr.greis.dev.br` / `sonarr.greis.dev.br` (SSO Hub) \| `/data` (**RW**) |
 | `prowlarr` / `byparr` | Indexadores e resolução de desafios Cloudflare | `prowlarr.greis.dev.br` (SSO Hub) / interno `:8191` |
 | `bazarr` | Gerenciamento nativo de legendas | `bazarr.greis.dev.br` (SSO Hub) \| `/data` (**RW**) |
