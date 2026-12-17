@@ -1,0 +1,211 @@
+---
+- name: Rotate existing media credentials using the applications' own APIs
+  hosts: homelab-k3s
+  gather_facts: false
+  become: true
+  vars:
+    source_secret: secrets/mediaserver-secrets.sops.yaml
+    desired: "{{ (current_secret.stdout | from_json).stringData }}"
+    prior: "{{ (previous_secret.stdout | from_json).stringData }}"
+    jelly_authorization: 'MediaBrowser Client="HomeServer", Device="Ansible", DeviceId="native-root", Version="1.0"'
+  module_defaults:
+    ansible.builtin.uri:
+      use_proxy: false
+      use_netrc: false
+      follow_redirects: none
+      timeout: 30
+  tasks:
+    - name: Require an explicit previous Git revision
+      ansible.builtin.assert:
+        that: previous_revision is match('^[0-9a-f]{40}$')
+
+    - name: Discover private service addresses on the node
+      ansible.builtin.command:
+        argv: [k3s, kubectl, -n, spoke-mediaserver, get, service, "{{ item.key }}", -o, json]
+      loop: "{{ {'qbittorrent':8080, 'jellyfin':8096, 'radarr':7878, 'sonarr':8989} | dict2items }}"
+      register: discovered
+      check_mode: false
+      changed_when: false
+
+    - name: Use only ClusterIP services in the media namespace
+      vars:
+        svc: "{{ (item.stdout | from_json).spec }}"
+      ansible.builtin.set_fact:
+        endpoints: "{{ endpoints | default({}) | combine({item.item.key: 'http://' ~ svc.clusterIP ~ ':' ~ item.item.value}) }}"
+      loop: "{{ discovered.results }}"
+      loop_control:
+        label: "{{ item.item.key }}"
+      failed_when: svc.type != 'ClusterIP' or not svc.clusterIP.startswith('10.43.') or item.item.value not in (svc.ports | map(attribute='port'))
+
+    - name: Load both SOPS revisions in memory on the controller
+      delegate_to: localhost
+      check_mode: false
+      no_log: true
+      block:
+        - name: Read the previous ciphertext
+          ansible.builtin.command:
+            chdir: "{{ playbook_dir }}/.."
+            argv: [git, show, "{{ previous_revision }}:{{ source_secret }}"]
+          register: previous_cipher
+          changed_when: false
+        - name: Recover the previous credentials
+          ansible.builtin.command:
+            argv: [/usr/local/bin/sops, decrypt, --input-type, yaml, --output-type, json, /dev/stdin]
+            stdin: "{{ previous_cipher.stdout }}"
+          register: previous_secret
+          changed_when: false
+        - name: Recover the desired credentials
+          ansible.builtin.command:
+            argv: [/usr/local/bin/sops, decrypt, --output-type, json, "{{ playbook_dir }}/../{{ source_secret }}"]
+          register: current_secret
+          changed_when: false
+        - name: Check the owner and unchanged API keys
+          ansible.builtin.assert:
+            that:
+              - desired.ROOT_USERNAME == 'root' and prior.ROOT_USERNAME == 'root'
+              - desired.ROOT_PASSWORD | length >= 8
+              - desired[item] == prior[item] and desired[item] | length > 0
+          loop: [RADARR_API_KEY, SONARR_API_KEY, PROWLARR_API_KEY, BAZARR_API_KEY, JELLYFIN_API_KEY, SEERR_API_KEY, ARR_MCP_HERMES_TOKEN]
+
+    - name: Check the configured clients before rotating any password
+      ansible.builtin.uri:
+        url: "{{ endpoints[item] }}/api/v3/downloadclient/1"
+        headers:
+          X-Api-Key: "{{ desired[item | upper ~ '_API_KEY'] }}"
+        return_content: true
+      register: clients
+      loop: [radarr, sonarr]
+      check_mode: false
+      no_log: true
+      failed_when: >-
+        clients.status != 200 or clients.json.implementation != 'QBittorrent' or
+        clients.json.fields | selectattr('name','equalto','host') | map(attribute='value') | list != ['qbittorrent'] or
+        clients.json.fields | selectattr('name','equalto','port') | map(attribute='value') | list != [8080] or
+        clients.json.fields | selectattr('name','equalto','username') | map(attribute='value') | list != ['root'] or
+        clients.json.fields | selectattr('name','equalto','password') | list | length != 1
+
+    - name: Rotate qBittorrent in place and update only its two existing clients
+      no_log: true
+      when: not ansible_check_mode
+      tags: [torrent]
+      block:
+        - name: Check whether qBittorrent already uses the desired password
+          ansible.builtin.uri:
+            url: "{{ endpoints.qbittorrent }}/api/v2/auth/login"
+            method: POST
+            headers: { Referer: "{{ endpoints.qbittorrent }}/" }
+            body_format: form-urlencoded
+            body: {username: root, password: "{{ desired.ROOT_PASSWORD }}"}
+            status_code: [200, 204, 401]
+          register: qb_probe
+
+        - name: Authenticate with the previous password if necessary
+          ansible.builtin.uri:
+            url: "{{ endpoints.qbittorrent }}/api/v2/auth/login"
+            method: POST
+            headers: { Referer: "{{ endpoints.qbittorrent }}/" }
+            body_format: form-urlencoded
+            body: {username: root, password: "{{ prior.ROOT_PASSWORD }}"}
+            status_code: [200, 204]
+          register: qb_previous
+          failed_when: not qb_previous.cookies_string | default('')
+          when: not qb_probe.cookies_string | default('')
+
+        - name: Set only the Web UI password without restarting the client
+          ansible.builtin.uri:
+            url: "{{ endpoints.qbittorrent }}/api/v2/app/setPreferences"
+            method: POST
+            headers: { Referer: "{{ endpoints.qbittorrent }}/", Cookie: "{{ qb_previous.cookies_string }}" }
+            body_format: form-urlencoded
+            body:
+              json: "{{ {'web_ui_password': desired.ROOT_PASSWORD} | to_json }}"
+            status_code: [200, 204]
+          when: not qb_probe.cookies_string | default('')
+          changed_when: true
+
+        - name: Verify a fresh qBittorrent session
+          ansible.builtin.uri:
+            url: "{{ endpoints.qbittorrent }}/api/v2/auth/login"
+            method: POST
+            headers: { Referer: "{{ endpoints.qbittorrent }}/" }
+            body_format: form-urlencoded
+            body: {username: root, password: "{{ desired.ROOT_PASSWORD }}"}
+            status_code: [200, 204]
+          register: verified
+          failed_when: not verified.cookies_string | default('')
+
+        - name: Close qBittorrent verification sessions
+          ansible.builtin.uri:
+            url: "{{ endpoints.qbittorrent }}/api/v2/auth/logout"
+            method: POST
+            headers: { Referer: "{{ endpoints.qbittorrent }}/", Cookie: "{{ item }}" }
+            status_code: [200, 204, 401, 403]
+          loop: "{{ [verified.cookies_string, qb_probe.cookies_string | default(''), qb_previous.cookies_string | default('')] | unique }}"
+          when: item | length > 0
+
+        - name: Update existing download clients if their saved credentials fail
+          ansible.builtin.include_tasks: download-client.yml
+          loop: "{{ clients.results }}"
+          loop_control:
+            loop_var: client
+            label: "{{ client.item }}"
+
+    - name: Reconcile the Jellyfin administrator used by the existing Seerr owner
+      when: not ansible_check_mode
+      no_log: true
+      tags: [jellyfin]
+      block:
+        - name: Check whether the Jellyfin password has already rotated
+          ansible.builtin.uri:
+            url: "{{ endpoints.jellyfin }}/Users/AuthenticateByName"
+            method: POST
+            headers: {Authorization: "{{ jelly_authorization }}"}
+            body_format: json
+            body: {Username: root, Pw: "{{ desired.ROOT_PASSWORD }}"}
+            status_code: [200, 401]
+          register: jf_probe
+
+        - name: Authenticate the existing administrator before changing its password
+          ansible.builtin.uri:
+            url: "{{ endpoints.jellyfin }}/Users/AuthenticateByName"
+            method: POST
+            headers: {Authorization: "{{ jelly_authorization }}"}
+            body_format: json
+            body: {Username: root, Pw: "{{ prior.ROOT_PASSWORD }}"}
+          register: jf_previous
+          failed_when: jf_previous.status != 200 or jf_previous.json.User.Name != 'root' or not jf_previous.json.User.Policy.IsAdministrator
+          when: jf_probe.status == 401
+
+        - name: Change the authenticated user's password in place
+          ansible.builtin.uri:
+            url: "{{ endpoints.jellyfin }}/Users/Password"
+            method: POST
+            headers:
+              Authorization: '{{ jelly_authorization }}, Token="{{ jf_previous.json.AccessToken }}"'
+            body_format: json
+            body: {CurrentPw: "{{ prior.ROOT_PASSWORD }}", NewPw: "{{ desired.ROOT_PASSWORD }}", ResetPassword: false}
+            status_code: 204
+          when: jf_probe.status == 401
+          changed_when: true
+
+        - name: Confirm that the administrator identity is intact
+          ansible.builtin.uri:
+            url: "{{ endpoints.jellyfin }}/Users/AuthenticateByName"
+            method: POST
+            headers: {Authorization: "{{ jelly_authorization }}"}
+            body_format: json
+            body: {Username: root, Pw: "{{ desired.ROOT_PASSWORD }}"}
+          register: jf_current
+          failed_when: >-
+            jf_current.status != 200 or not jf_current.json.User.Policy.IsAdministrator or
+            jf_current.json.User.Id != (jf_previous.json.User.Id if jf_probe.status == 401 else jf_probe.json.User.Id)
+
+        - name: End verification sessions
+          ansible.builtin.uri:
+            url: "{{ endpoints.jellyfin }}/Sessions/Logout"
+            method: POST
+            headers:
+              Authorization: '{{ jelly_authorization }}, Token="{{ item }}"'
+            status_code: [204, 401]
+          loop: "{{ [jf_previous.json.AccessToken | default(''), jf_probe.json.AccessToken | default(''), jf_current.json.AccessToken] | unique }}"
+          when: item | length > 0

@@ -1,0 +1,29 @@
+---
+- name: Refresh the existing qBittorrent client on {{ client.item }}
+  no_log: true
+  vars:
+    url: "{{ endpoints[client.item] }}/api/v3/downloadclient"
+    api_headers:
+      X-Api-Key: "{{ desired[client.item | upper ~ '_API_KEY'] }}"
+    password_field: "{{ client.json.fields | selectattr('name','equalto','password') | first }}"
+  block:
+    - name: Test the stored password
+      ansible.builtin.uri:
+        url: "{{ url }}/test"
+        method: POST
+        headers: "{{ api_headers }}"
+        body_format: json
+        body: "{{ client.json }}"
+        status_code: [200, 400]
+      register: client_check
+
+    - name: Validate and persist only the credential on the same client
+      ansible.builtin.uri:
+        url: "{{ url }}/{{ client.json.id }}"
+        method: PUT
+        headers: "{{ api_headers }}"
+        body_format: json
+        body: "{{ client.json | combine({'fields': (client.json.fields | rejectattr('name','equalto','password') | list) + [password_field | combine({'value':desired.ROOT_PASSWORD})]}) }}"
+        status_code: [200, 202]
+      when: client_check.status == 400
+      changed_when: true

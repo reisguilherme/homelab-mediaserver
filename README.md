@@ -18,10 +18,25 @@ Stack nativa de streaming e automação de mídia para o cluster **K3s + FluxCD*
 | `recyclarr` | CronJob de perfis Trash Guides (1080p + Dual-Áudio/PT-BR) | ConfigMap sincronizado via GitOps |
 | `arr-mcp` | Ponte MCP para `spoke-hermes` (escrita c/ confirmação) e `spoke-dashboard` (leitura) | Interno ClusterIP `:6060` + `media-mcp.greis.dev.br` (SSO Hub) |
 
+## Login nativo e rotação
+
+Na Etapa 1 as rotas internas continuam atrás do Authelia. Cada aplicação também autentica a conta existente `root`. O proprietário de Seerr usa o login Jellyfin vinculado ao mesmo ID. O Bazarr lê o hash Werkzeug do Secret. O arr-mcp mantém tokens MCP distintos das credenciais da interface.
+
+Para rotacionar, publique primeiro a revisão cifrada de `mediaserver-secrets` com as chaves de API preservadas. No controlador, use a cópia revisada de `main` deste spoke e o inventário da plataforma. Informe como `previous_revision` o SHA completo da revisão anterior, que continha a credencial em vigor. Execute primeiro com `--check`, depois sem esse parâmetro.
+
+```bash
+ANSIBLE_PIPELINING=true ansible-playbook -i ../homelab-platform/infrastructure/ansible/inventory/hosts.yml ansible/native-root.yml -e previous_revision="$PREVIOUS_REVISION" --check
+```
+
+O playbook usa as APIs da VM 200, sem reiniciar qBittorrent ou tocar em torrents. Confira o conjunto de hashes e a contagem de arquivos ausentes. Teste os clientes de download do Radarr e do Sonarr, o administrador do Jellyfin e o proprietário do Seerr. Confirme a revisão de `spoke-mediaserver-secrets` no Flux antes de publicar a revisão dos pods que consomem os novos valores.
+
+Radarr, Sonarr e Prowlarr usam Forms obrigatório. O initContainer reconcilia somente o hash e o salt da única conta `root` no SQLite existente. Ele interrompe a inicialização em caso de formato inesperado. No Sonarr 4.0.20, [ativar o sinalizador legado força Basic](https://github.com/Sonarr/Sonarr/blob/v4.0.20.3014/src/NzbDrone.Core/Configuration/ConfigFileProvider.cs#L188-L207). Por isso, o Sonarr usa `METHOD=Forms`, `REQUIRED=Enabled` e desativa o override legado.
+
 ## Validação e publicação do Jellyfin
 
 ```bash
 node scripts/validate.mjs
+python3 -IB -m unittest discover -s scripts -p test_arr_auth.py
 python3 docker/jellyfin-abyss/prepare.py --check
 node docker/jellyfin-abyss/test-defaults.mjs
 node docker/jellyfin-abyss/test-runtime.mjs docker/jellyfin-abyss/runtime
