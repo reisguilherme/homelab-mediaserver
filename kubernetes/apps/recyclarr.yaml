@@ -22,11 +22,15 @@ spec:
           containers:
             - name: recyclarr
               image: ghcr.io/recyclarr/recyclarr:9.1.0@sha256:65ddc1e37d3c85c19ac2fc0aacffe02595c805264014754060c418c1bf431691
-              args: ["sync"]
-              envFrom:
-                - secretRef:
-                    name: mediaserver-secrets
-                    optional: true
+              # Recyclarr 9 runs a one-off CLI command only with an explicit executable.
+              args: ["recyclarr", "sync"]
+              env:
+                - name: RADARR_API_KEY
+                  valueFrom:
+                    secretKeyRef: {name: mediaserver-secrets, key: RADARR_API_KEY}
+                - name: SONARR_API_KEY
+                  valueFrom:
+                    secretKeyRef: {name: mediaserver-secrets, key: SONARR_API_KEY}
               resources:
                 requests:
                   cpu: 50m

@@ -1,0 +1,70 @@
+---
+- name: Test the deployed Recyclarr CronJob without writing quality profiles
+  hosts: homelab-k3s
+  become: true
+  gather_facts: false
+  vars:
+    kubectl: [/usr/local/bin/k3s, kubectl, -n, spoke-mediaserver]
+    cron: "{{ source.stdout | from_json }}"
+    pod: "{{ cron.spec.jobTemplate.spec.template.spec }}"
+    cli: "{{ pod.containers | first }}"
+    preview: "{{ cli | combine({'args': ['recyclarr', 'sync', '--preview']}) }}"
+  tasks:
+    - name: Read the installed CronJob template
+      ansible.builtin.command:
+        argv: "{{ kubectl + ['get', 'cronjob', 'recyclarr', '-o', 'json'] }}"
+      register: source
+      check_mode: false
+      changed_when: false
+
+    - name: Require an idle one-off CLI with a pinned image
+      ansible.builtin.assert:
+        that:
+          - cron.status.active | default([]) | length == 0
+          - cron.spec.concurrencyPolicy == 'Forbid'
+          - pod.containers | length == 1
+          - pod.initContainers is not defined
+          - cli.name == 'recyclarr' and cli.command is not defined
+          - cli.image is match('^ghcr.io/recyclarr/recyclarr:9[.][0-9.]+@sha256:[0-9a-f]{64}$')
+          - cli.args == ['recyclarr', 'sync']
+          - cli.envFrom is not defined
+          - cli.env | map(attribute='name') | sort == ['RADARR_API_KEY', 'SONARR_API_KEY']
+
+    - name: Launch a single bounded preview with the live config and read-only subpaths
+      vars:
+        manifest:
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            generateName: recyclarr-preview-
+            namespace: spoke-mediaserver
+          spec:
+            ttlSecondsAfterFinished: 900
+            activeDeadlineSeconds: 300
+            backoffLimit: 0
+            template:
+              metadata:
+                labels:
+                  app.kubernetes.io/name: recyclarr
+              spec: "{{ pod | combine({'restartPolicy': 'Never', 'containers': [preview]}) }}"
+      ansible.builtin.command:
+        argv: "{{ kubectl + ['create', '-f', '-', '-o', 'name'] }}"
+        stdin: "{{ manifest | to_json }}"
+      register: created
+      changed_when: true
+
+    - name: Wait for completion or report the failed Job for sanitized log review
+      ansible.builtin.command:
+        argv: "{{ kubectl + ['get', created.stdout, '-o', 'jsonpath={.status.conditions[?(@.status==\"True\")].type}'] }}"
+      register: result
+      until: "'Complete' in result.stdout or 'Failed' in result.stdout"
+      failed_when: "result.rc != 0 or 'Failed' in result.stdout"
+      retries: 64
+      delay: 5
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Report the completed preview
+      ansible.builtin.debug:
+        msg: "{{ created.stdout }} completed"
+      when: not ansible_check_mode
