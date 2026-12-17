@@ -15,7 +15,7 @@ Em caso de travamento com expiração do timeout, a partir da primeira tentativa
 
 Cada requisição ao navegador na versão 3.0.4 cria seu [próprio contexto do Firefox](https://github.com/ThePhaseless/Byparr/blob/v3.0.4/src/utils.py#L72-L104). A rota [`/health`](https://github.com/ThePhaseless/Byparr/blob/v3.0.4/src/endpoints.py#L30-L58) também inicia um navegador e consulta um serviço externo. Preservar as probes TCP e verificar a função completa separadamente, com carga controlada.
 
-O orçamento de 1.664 MiB inclui a memória usada pelo tmpfs de `/dev/shm`, limitado a 512 MiB. A reserva é de 512 MiB. Com todos os serviços da configuração atual, os limites somam 8.819 MiB. O job único de 256 MiB do Recyclarr deixa 141 MiB livres sob a quota de 9 GiB. Recalcular a soma antes de alterar limites ou permitir sobreposição de pods. A quota não representa memória física garantida.
+O orçamento de 1.664 MiB inclui a memória usada pelo tmpfs de `/dev/shm`, limitado a 512 MiB. A reserva é de 512 MiB. Com o limite de 1 GiB do Bazarr, os limites dos serviços somam 9.459 MiB. O job único de 256 MiB do Recyclarr deixa 525 MiB livres sob a quota de 10 GiB. Recalcular a soma antes de alterar limites ou permitir sobreposição de pods. A quota não representa memória física garantida.
 
 O kernel pode matar apenas um processo filho sem incrementar os reinícios do pod. Comparar `memory.events` (principalmente `oom_kill`), `memory.peak`, `memory.stat`, o UID do pod e o journal do kernel. Distinguir instâncias de Firefox de processos auxiliares. Diante de recorrência com solicitações sobrepostas, verificar agendamentos simultâneos na origem antes de aumentar a reserva ou o limite. A imagem atual não fornece um ajuste nativo de concorrência no seu ponto de entrada.
 
@@ -27,6 +27,14 @@ O [código 5 do SQLite](https://www.sqlite.org/rescode.html#busy) indica conten�
 2. Conferir `Jellyfin Recently Added Scan` e erros do cliente Seerr no mesmo intervalo. Cruzar com varreduras de biblioteca, importações, tarefas de manutenção e resets de I/O no host. Separar timeouts de comandos de falhas em `Open`, `Deactivate` ou devolução de conexões ao pool.
 3. Após estabilizar o armazenamento, comparar uma semana de erros por scan concluído. Se persistirem, isolar uma variável em cada teste revisado, começando pela defasagem do scan de recentes em relação às outras rotinas. Validar o mecanismo de configuração suportado pela versão antes de mudar a agenda.
 4. Preservar o banco e os arquivos de WAL. Evitar alterações de timeout, pragmas, limpeza de arquivos de lock ou manutenção com o serviço em uso sem identificar a operação bloqueante.
+
+## Legendas e janela do backup
+
+O Jellyfin armazena a agenda do plugin **Subtitle Extract** no volume de configuração. Em **Scheduled Tasks → Extract Subtitles**, o gatilho diário começa às 00h30 em `America/Sao_Paulo` e limita a execução a três horas. A janela termina às 03h30, trinta minutos antes do backup. Após uma restauração, conferir `Key=ExtractSubtitles` em `GET /ScheduledTasks` e o gatilho `DailyTrigger` com `TimeOfDayTicks=18000000000` e `MaxRuntimeTicks=108000000000`. Manter a mídia somente leitura e interromper as próximas extrações se o espaço livre em `/config` cair abaixo de 30 GB.
+
+No Bazarr, delimitar os itens pendentes antes de reindexar. O **Disk Scan** pode descobrir novas pendências. Acompanhar a fila em `GET /api/system/jobs` e conferir a conclusão dos índices de filmes e episódios antes das buscas. Para limitar as buscas a um lote, solicitar somente a faixa ausente de cada item em `PATCH /api/movies/subtitles` ou `PATCH /api/episodes/subtitles`. Preservar o histórico de tentativas e a pesquisa adaptativa.
+
+Separar as buscas da ressincronização manual dos arquivos antigos e da extração noturna. Para cada SRT do piloto, confirmar o score abaixo de 96% no histórico, a correspondência com o arquivo de vídeo e a presença de uma faixa de texto de referência. Usar `PATCH /api/subtitles` com `action=sync` e esperar o fim da tarefa antes da próxima. O código HTTP 204 confirma o enfileiramento. Verificar o registro de sincronização no histórico, o deslocamento, o número de entradas e a preservação do texto. Se o `ffsubsync` rejeitar o alinhamento, manter o arquivo original. A cada lote, conferir `oom_kill` no cgroup do Bazarr e os estados dos torrents.
 
 ## qBittorrent e o disco de mídia
 
