@@ -38,6 +38,72 @@ spec:
             # Restrict Host to the private route, the Kubernetes Service and local diagnostics.
             - name: DYNACONF_GENERAL__ALLOWED_HOSTS
               value: '@json ["bazarr.greis.dev.br","bazarr","bazarr.spoke-mediaserver","bazarr.spoke-mediaserver.svc","bazarr.spoke-mediaserver.svc.cluster.local","localhost","127.0.0.1","::1"]'
+            # Prefer embedded text. Bitmap streams do not satisfy the language profile.
+            - name: DYNACONF_GENERAL__USE_EMBEDDED_SUBS
+              value: "true"
+            - name: DYNACONF_GENERAL__IGNORE_PGS_SUBS
+              value: "true"
+            - name: DYNACONF_GENERAL__IGNORE_VOBSUB_SUBS
+              value: "true"
+            - name: DYNACONF_GENERAL__IGNORE_ASS_SUBS
+              value: "false"
+            - name: DYNACONF_GENERAL__PARSE_EMBEDDED_AUDIO_TRACK
+              value: "true"
+            - name: DYNACONF_GENERAL__UTF8_ENCODE
+              value: "true"
+            - name: DYNACONF_GENERAL__ENABLED_PROVIDERS
+              value: '@json ["subdl","opensubtitlescom","animetosho","bsplayer","tvsubtitles","yifysubtitles"]'
+            - name: DYNACONF_GENERAL__MINIMUM_SCORE
+              value: "75"
+            - name: DYNACONF_GENERAL__MINIMUM_SCORE_MOVIE
+              value: "70"
+            # Serialize ffsubsync to bound memory and disk reads on audio fallback.
+            - name: DYNACONF_SUBSYNC__USE_SUBSYNC
+              value: "true"
+            - name: DYNACONF_SUBSYNC__ENGINE
+              value: ffsubsync
+            - name: DYNACONF_SUBSYNC__FORCE_AUDIO
+              value: "false"
+            - name: DYNACONF_SUBSYNC__GSS
+              value: "true"
+            - name: DYNACONF_SUBSYNC__NO_FIX_FRAMERATE
+              value: "false"
+            - name: DYNACONF_SUBSYNC__MAX_OFFSET_SECONDS
+              value: "60"
+            - name: DYNACONF_SUBSYNC__CONCURRENT_SYNCS
+              value: "1"
+            - name: DYNACONF_SUBSYNC__USE_SUBSYNC_THRESHOLD
+              value: "true"
+            - name: DYNACONF_SUBSYNC__SUBSYNC_THRESHOLD
+              value: "96"
+            - name: DYNACONF_SUBSYNC__USE_SUBSYNC_MOVIE_THRESHOLD
+              value: "true"
+            - name: DYNACONF_SUBSYNC__SUBSYNC_MOVIE_THRESHOLD
+              value: "96"
+            # Keep the arr-mcp credential independent from the Bazarr client.
+            - name: JELLYFIN_API_KEY
+              valueFrom:
+                secretKeyRef: { name: mediaserver-secrets, key: JELLYFIN_BAZARR_API_KEY }
+            - name: DYNACONF_GENERAL__USE_JELLYFIN
+              value: "true"
+            - name: DYNACONF_JELLYFIN__URL
+              value: "http://jellyfin:8096"
+            - name: DYNACONF_JELLYFIN__APIKEY
+              value: "@str $(JELLYFIN_API_KEY)"
+            - name: DYNACONF_JELLYFIN__REFRESH_METHOD
+              value: immediate
+            - name: DYNACONF_JELLYFIN__MOVIE_LIBRARY
+              value: '@json ["Movies"]'
+            - name: DYNACONF_JELLYFIN__MOVIE_LIBRARY_IDS
+              value: '@json ["f137a2dd21bbc1b99aa5c0f6bf02a805"]'
+            - name: DYNACONF_JELLYFIN__SERIES_LIBRARY
+              value: '@json ["TV"]'
+            - name: DYNACONF_JELLYFIN__SERIES_LIBRARY_IDS
+              value: '@json ["4514ec850e5ad0c47b58444e17b6346c"]'
+            - name: DYNACONF_JELLYFIN__UPDATE_MOVIE_LIBRARY
+              value: "true"
+            - name: DYNACONF_JELLYFIN__UPDATE_SERIES_LIBRARY
+              value: "true"
             - name: DYNACONF_RADARR__IP
               value: radarr
             - name: DYNACONF_RADARR__PORT
@@ -72,9 +138,9 @@ spec:
           resources:
             requests:
               cpu: 50m
-              memory: 128Mi
+              memory: 256Mi
             limits:
-              memory: 384Mi
+              memory: 1Gi
           livenessProbe:
             tcpSocket:
               port: 6767

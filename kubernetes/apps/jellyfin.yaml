@@ -63,6 +63,7 @@ spec:
                     wrote_codecs = 0
                     tags["HardwareAccelerationType"] = "qsv"
                     tags["EnableHardwareEncoding"] = "true"
+                    tags["EnableSubtitleExtraction"] = "true"
                     tags["EnableVppTonemapping"] = "true"
                     tags["EnableTonemapping"] = "false"
                     tags["EnableIntelLowPowerH264HwEncoder"] = "true"
@@ -126,6 +127,7 @@ spec:
               <EncodingOptions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
                 <HardwareAccelerationType>qsv</HardwareAccelerationType>
                 <EnableHardwareEncoding>true</EnableHardwareEncoding>
+                <EnableSubtitleExtraction>true</EnableSubtitleExtraction>
                 <EnableVppTonemapping>true</EnableVppTonemapping>
                 <EnableTonemapping>false</EnableTonemapping>
                 <EnableIntelLowPowerH264HwEncoder>true</EnableIntelLowPowerH264HwEncoder>
@@ -150,6 +152,7 @@ spec:
               for expected in \
                 '<HardwareAccelerationType>qsv</HardwareAccelerationType>' \
                 '<EnableHardwareEncoding>true</EnableHardwareEncoding>' \
+                '<EnableSubtitleExtraction>true</EnableSubtitleExtraction>' \
                 '<EnableVppTonemapping>true</EnableVppTonemapping>' \
                 '<EnableTonemapping>false</EnableTonemapping>' \
                 '<EnableIntelLowPowerH264HwEncoder>true</EnableIntelLowPowerH264HwEncoder>' \
