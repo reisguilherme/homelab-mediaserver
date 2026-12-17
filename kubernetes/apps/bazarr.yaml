@@ -110,12 +110,17 @@ spec:
               value: "7878"
             - name: DYNACONF_RADARR__BASE_URL
               value: '@json ""'
+            # Stagger the existing disk scans after the 04:00 Proxmox backup (America/Sao_Paulo).
+            - name: DYNACONF_RADARR__FULL_UPDATE_HOUR
+              value: "6"
             - name: DYNACONF_SONARR__IP
               value: sonarr
             - name: DYNACONF_SONARR__PORT
               value: "8989"
             - name: DYNACONF_SONARR__BASE_URL
               value: '@json ""'
+            - name: DYNACONF_SONARR__FULL_UPDATE_HOUR
+              value: "7"
             - name: BAZARR_API_KEY
               valueFrom:
                 secretKeyRef: { name: mediaserver-secrets, key: BAZARR_API_KEY }
