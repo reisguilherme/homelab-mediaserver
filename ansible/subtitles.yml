@@ -199,7 +199,7 @@
       ansible.builtin.uri:
         url: "{{ endpoints.jellyfin }}/ScheduledTasks"
         headers: "{{ jelly_headers }}"
-      register: tasks
+      register: jellyfin_tasks
       when: phase in ['pilot', 'schedule'] + scan_jobs
       no_log: true
       check_mode: false
@@ -214,7 +214,7 @@
 
     - name: Avoid playback, concurrent indexers, low storage and the 04h backup
       vars:
-        extracts: "{{ tasks.json | selectattr('Key', 'defined') | selectattr('Key', 'equalto', 'ExtractSubtitles') | list }}"
+        extracts: "{{ jellyfin_tasks.json | selectattr('Key', 'defined') | selectattr('Key', 'equalto', 'ExtractSubtitles') | list }}"
       ansible.builtin.assert:
         that:
           - sessions.json | selectattr('NowPlayingItem', 'defined') | selectattr('NowPlayingItem') | list | length == 0
@@ -258,7 +258,7 @@
 
     - name: Schedule a daily 00h30 to 03h30 BRT window only after resync
       vars:
-        extract_task: "{{ tasks.json | selectattr('Key', 'defined') | selectattr('Key', 'equalto', 'ExtractSubtitles') | first }}"
+        extract_task: "{{ jellyfin_tasks.json | selectattr('Key', 'defined') | selectattr('Key', 'equalto', 'ExtractSubtitles') | first }}"
         trigger:
           Type: DailyTrigger
           TimeOfDayTicks: 18000000000
