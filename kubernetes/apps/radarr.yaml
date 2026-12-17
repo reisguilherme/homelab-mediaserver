@@ -40,7 +40,7 @@ spec:
             - {name: arr-native-auth, mountPath: /run/arr-native-auth, readOnly: true}
       containers:
         - name: radarr
-          image: lscr.io/linuxserver/radarr@sha256:adb6c09d6b729ea5e642c99cea35af72702ef476bf4763f153299ac5db9f0b4f # renovate: tag=6.4.4.10685-ls318
+          image: lscr.io/linuxserver/radarr@sha256:7a20f20de63706eee2ff6e4ac1f989a70c961f456aa47ccb6c78f2bb7657d9ae # renovate: tag=6.4.4.10685-ls327
           env:
             - name: PUID
               value: "1000"

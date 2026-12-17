@@ -18,10 +18,12 @@ spec:
       restartPolicy: Always
       containers:
         - name: byparr
-          image: ghcr.io/thephaseless/byparr@sha256:874f719518f617d03a60e03411fc5d090647e1a877041e81f8dc965927c7deb6 # renovate: tag=3.0.4
+          image: ghcr.io/thephaseless/byparr@sha256:c66fa161187b8fa527bfad7eefa2647ea1c553f77df68cbffd6fe83366d1787b # renovate: tag=3.1.1
           env:
             - name: TZ
               value: America/Sao_Paulo
+            - name: INVISIBLE_DOWNLOAD_DEADLINE
+              value: "45"
           ports:
             - name: http
               containerPort: 8191
@@ -32,6 +34,13 @@ spec:
             limits:
               # Concurrent Firefox sessions share this budget with the existing tmpfs.
               memory: 1664Mi
+          # Byparr downloads GeoIP before opening the socket. Allow retries on a slow link.
+          startupProbe:
+            tcpSocket:
+              port: 8191
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 60
           livenessProbe:
             tcpSocket:
               port: 8191
