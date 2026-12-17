@@ -1,13 +1,18 @@
-name: Renovate images
+name: Renovate
 on:
   schedule:
-    - cron: '20 12 * * 2'
+    - cron: '20 12 * * *'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Simulate all updates without writing to GitHub
+        type: boolean
+        default: false
   pull_request:
-    paths: ['renovate.json', '.github/workflows/renovate.yml']
+    branches: [main]
 
 concurrency:
-  group: renovate-images-${{ github.ref }}
+  group: renovate-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -19,32 +24,45 @@ env:
 jobs:
   validate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Check project configuration
+      - name: Check Renovate configuration
         run: |
           docker run --rm --network none -v "$PWD/renovate.json:/tmp/renovate.json:ro" \
             "$RENOVATE_IMAGE" renovate-config-validator --strict --no-global /tmp/renovate.json
+      - run: node scripts/validate.mjs
+      - name: Verify native login and Jellyfin assets
+        run: |
+          python3 -IB -m unittest discover -s scripts -p 'test_*.py'
+          python3 docker/jellyfin-abyss/prepare.py --check
+          node docker/jellyfin-abyss/test-defaults.mjs
+          node docker/jellyfin-abyss/test-runtime.mjs docker/jellyfin-abyss/runtime
 
   propose:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: validate
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
+      issues: read
+      pull-requests: read
+      checks: read
+      statuses: read
     steps:
-      - name: Open review-only image updates in this repository
+      - name: Run Renovate for this repository
         env:
-          RENOVATE_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN || github.token }}
+          SIMULATE: ${{ inputs.dry_run || !secrets.RENOVATE_TOKEN }}
         run: |
-          docker run --rm -e RENOVATE_TOKEN \
+          if [[ "$SIMULATE" == true ]]; then
+            echo "::notice::Full dry run requested or RENOVATE_TOKEN is missing. No GitHub writes."
+            export RENOVATE_DRY_RUN=full
+          fi
+          docker run --rm -e RENOVATE_TOKEN -e RENOVATE_DRY_RUN \
             -e RENOVATE_PLATFORM=github -e RENOVATE_ONBOARDING=false \
             -e RENOVATE_REQUIRE_CONFIG=required -e RENOVATE_AUTODISCOVER=false \
-            -e RENOVATE_GIT_AUTHOR='github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>' \
-            -e RENOVATE_FORCE='{"automerge":false,"autoApprove":false}' \
             "$RENOVATE_IMAGE" renovate "$GITHUB_REPOSITORY"

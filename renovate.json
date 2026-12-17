@@ -1,37 +1,53 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "config:recommended"
-  ],
   "enabledManagers": [
     "dockerfile",
     "kubernetes",
+    "github-actions",
+    "npm",
+    "pip_requirements",
+    "pep621",
     "custom.regex"
-  ],
-  "includePaths": [
-    "kubernetes/apps/*.yaml",
-    "docker/jellyfin-abyss/Dockerfile"
   ],
   "dependencyDashboard": {
     "enabled": false
   },
   "automerge": false,
+  "automergeType": "pr",
+  "platformAutomerge": false,
+  "ignoreTests": false,
+  "internalChecksAsSuccess": false,
   "autoApprove": false,
+  "ignoreScripts": true,
   "pinDigests": true,
   "separateMajorMinor": true,
+  "separateMinorPatch": true,
   "prConcurrentLimit": 5,
-  "prHourlyLimit": 5,
+  "prHourlyLimit": 3,
   "timezone": "America/Sao_Paulo",
   "kubernetes": {
     "managerFilePatterns": [
-      "/^kubernetes/apps/[^/]+\\.yaml$/"
+      "/^kubernetes/apps/[^/]+\\.ya?ml$/"
     ]
   },
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Compare the verified release tags of digest-only pods without tracking latest",
-      "managerFilePatterns": ["/^kubernetes/apps/(radarr|byparr)\\.yaml$/"],
+      "description": "Track the immutable image used to run Renovate.",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/renovate\\.yml$/"
+      ],
+      "matchStrings": [
+        "RENOVATE_IMAGE: (?<depName>ghcr\\.io/renovatebot/renovate):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Compare verified release tags of digest-only images without tracking latest.",
+      "managerFilePatterns": [
+        "/^kubernetes/apps/(radarr|byparr)\\.yaml$/"
+      ],
       "matchStrings": [
         "image: (?<depName>[^\\s@]+)@(?<currentDigest>sha256:[a-f0-9]{64}) # renovate: tag=(?<currentValue>\\S+)"
       ],
@@ -41,97 +57,67 @@
   ],
   "packageRules": [
     {
-      "matchManagers": ["kubernetes"],
-      "matchFileNames": ["kubernetes/apps/{radarr,byparr}.yaml"],
-      "enabled": false
-    },
-    {
-      "matchManagers": ["custom.regex"],
-      "matchPackageNames": ["lscr.io/linuxserver/radarr"],
-      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)-ls(?<revision>\\d+)$"
-    },
-    {
       "matchDatasources": [
         "kubernetes-api"
       ],
       "enabled": false
     },
     {
+      "description": "A published build pins this image in CI.",
       "matchPackageNames": [
         "ghcr.io/reisguilherme/homeserver-jellyfin-abyss"
       ],
       "enabled": false
     },
     {
-      "matchFileNames": [
-        "kubernetes/apps/{radarr,sonarr,prowlarr,bazarr,byparr,recyclarr}.yaml"
+      "matchManagers": [
+        "kubernetes"
       ],
+      "matchPackageNames": [
+        "lscr.io/linuxserver/radarr",
+        "ghcr.io/thephaseless/byparr"
+      ],
+      "enabled": false
+    },
+    {
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchPackageNames": [
+        "lscr.io/linuxserver/radarr"
+      ],
+      "versioning": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)\\.(?<build>\\d+)-ls(?<revision>\\d+)$"
+    },
+    {
       "matchUpdateTypes": [
-        "minor",
         "patch",
         "digest",
         "pinDigest"
       ],
-      "groupName": "PVR and indexers"
+      "automerge": true
     },
     {
-      "matchFileNames": [
-        "kubernetes/apps/{seerr,arr-mcp}.yaml"
+      "description": "Require a review for the updater itself and workloads with persistent state.",
+      "matchPackageNames": [
+        "ghcr.io/renovatebot/renovate",
+        "lscr.io/linuxserver/radarr",
+        "lscr.io/linuxserver/sonarr",
+        "lscr.io/linuxserver/prowlarr",
+        "lscr.io/linuxserver/bazarr",
+        "lscr.io/linuxserver/qbittorrent",
+        "jellyfin/jellyfin",
+        "ghcr.io/seerr-team/seerr",
+        "ghcr.io/bardesss/arr-mcp"
       ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "digest",
-        "pinDigest"
-      ],
-      "groupName": "Media services"
-    },
-    {
-      "matchFileNames": [
-        "docker/jellyfin-abyss/Dockerfile"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "digest",
-        "pinDigest"
-      ],
-      "groupName": "Jellyfin base"
-    },
-    {
-      "matchFileNames": [
-        "kubernetes/apps/intel-gpu-plugin.yaml"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "digest",
-        "pinDigest"
-      ],
-      "groupName": "Intel GPU"
-    },
-    {
-      "matchFileNames": [
-        "kubernetes/apps/qbittorrent.yaml"
-      ],
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "digest",
-        "pinDigest"
-      ],
-      "groupName": "BitTorrent"
+      "automerge": false
     },
     {
       "matchUpdateTypes": [
-        "major"
+        "major",
+        "minor"
       ],
-      "groupName": null,
       "automerge": false,
-      "autoApprove": false
+      "groupName": null
     }
-  ],
-  "ignorePaths": [
-    "kubernetes/apps/jellyfin.yaml"
   ]
 }
