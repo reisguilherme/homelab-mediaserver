@@ -1,0 +1,281 @@
+---
+# Run one phase per invocation. Back up first and apply "install" before the
+# Jellyfin encoding.xml rollout, whose pod replacement loads the plugin.
+# After the rollout use configure, pilot, then individual metadata scans.
+# Reserve schedule for after both search and old subtitle resync waves.
+- name: Configure native subtitle extraction and the HomeServer language profile
+  hosts: k3s_nodes
+  gather_facts: false
+  become: true
+  vars:
+    phase: inspect
+    sops_binary: sops
+    plugin_guid: cd893c24-b59e-4060-87b2-184070e1bf68
+    plugin_version: 8.0.0.0
+    plugin_url: "{{ endpoints.jellyfin }}/Plugins/{{ plugin_guid }}/Configuration"
+    media_keys: "{{ (encrypted_source.stdout | from_json).stringData }}"
+    jelly_headers:
+      Authorization: 'MediaBrowser Client="HomeServer", Device="Ansible", DeviceId="subtitles", Version="1.0", Token="{{ media_keys.JELLYFIN_API_KEY }}"'
+    bazarr_headers:
+      Host: bazarr
+      X-API-KEY: "{{ media_keys.BAZARR_API_KEY }}"
+    scan_jobs: [update_movies, update_series, movies_full_scan_subtitles, series_full_scan_subtitles]
+  module_defaults:
+    ansible.builtin.uri:
+      follow_redirects: none
+      use_proxy: false
+      use_netrc: false
+      timeout: 45
+  tasks:
+    - name: Select a single operation, without implicitly launching a library scan
+      ansible.builtin.assert:
+        that:
+          - phase in ['inspect', 'install', 'configure', 'pilot', 'schedule'] + scan_jobs
+          - phase != 'schedule' or (resync_complete | default(false) | bool)
+
+    - name: Resolve media services inside K3s
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, -n, spoke-mediaserver, get, svc, "{{ item.key }}", -o, json]
+      loop: "{{ {'bazarr': 6767, 'jellyfin': 8096} | dict2items }}"
+      register: services
+      check_mode: false
+      changed_when: false
+
+    - name: Restrict requests to the expected ClusterIPs and ports
+      vars:
+        service: "{{ (item.stdout | from_json).spec }}"
+      ansible.builtin.set_fact:
+        endpoints: "{{ endpoints | default({}) | combine({item.item.key: 'http://' ~ service.clusterIP ~ ':' ~ item.item.value}) }}"
+      loop: "{{ services.results }}"
+      loop_control:
+        label: "{{ item.item.key }}"
+      failed_when: >-
+        service.type != 'ClusterIP' or not service.clusterIP.startswith('10.43.')
+        or item.item.value not in (service.ports | map(attribute='port'))
+
+    - name: Recover credentials in memory on the controller
+      delegate_to: localhost
+      become: false
+      no_log: true
+      check_mode: false
+      ansible.builtin.command:
+        chdir: "{{ playbook_dir }}/.."
+        argv: ["{{ sops_binary }}", decrypt, --output-type, json, secrets/mediaserver-secrets.sops.yaml]
+      register: encrypted_source
+      changed_when: false
+
+    - name: Inspect installed plugins
+      ansible.builtin.uri:
+        url: "{{ endpoints.jellyfin }}/Plugins"
+        headers: "{{ jelly_headers }}"
+      check_mode: false
+      no_log: true
+      register: plugins
+
+    - name: Identify Subtitle Extract by GUID, ignoring casing and hyphens
+      ansible.builtin.set_fact:
+        extract: "{{ plugins.json | selectattr('Id', 'match', '(?i)^(' ~ plugin_guid ~ '|' ~ (plugin_guid | replace('-', '')) ~ ')$') | list }}"
+
+    - name: Reject incompatible plugin versions or inactive installations after rollout
+      ansible.builtin.assert:
+        that:
+          - extract | length <= 1
+          - not extract or extract[0].Version == plugin_version
+          - phase in ['install', 'inspect'] or (extract and extract[0].Status == 'Active')
+        success_msg: "Subtitle Extract {{ extract[0].Status if extract else 'absent' }}"
+
+    - name: Install the pinned official package before the Jellyfin pod replacement
+      ansible.builtin.uri:
+        url: "{{ endpoints.jellyfin }}/Packages/Installed/Subtitle%20Extract?assemblyGuid={{ plugin_guid }}&version={{ plugin_version }}&repositoryUrl=https%3A%2F%2Frepo.jellyfin.org%2Ffiles%2Fplugin%2Fmanifest.json"
+        method: POST
+        headers: "{{ jelly_headers }}"
+        status_code: 204
+        timeout: 120
+      when: phase == 'install' and not extract and not ansible_check_mode
+      no_log: true
+      changed_when: true
+
+    - name: Validate the deployed Bazarr client against both Jellyfin libraries
+      ansible.builtin.uri:
+        url: "{{ endpoints.bazarr }}/api/jellyfin/libraries"
+        headers: "{{ bazarr_headers }}"
+      when: phase == 'configure'
+      check_mode: false
+      no_log: true
+      register: libraries
+      failed_when: >-
+        libraries.status != 200 or
+        'f137a2dd21bbc1b99aa5c0f6bf02a805' not in (libraries.json.data | map(attribute='id')) or
+        '4514ec850e5ad0c47b58444e17b6346c' not in (libraries.json.data | map(attribute='id'))
+
+    - name: Read the text extraction options
+      ansible.builtin.uri:
+        url: "{{ plugin_url }}"
+        headers: "{{ jelly_headers }}"
+      when: phase == 'configure'
+      check_mode: false
+      register: options
+      no_log: true
+
+    - name: Keep extraction off library scans and restrict it to text streams
+      vars:
+        text_options:
+          ExtractionDuringLibraryScan: false
+          IncludeTextSubtitles: true
+          IncludeGraphicalSubtitles: false
+          IsAdvancedMode: false
+          SelectedSubtitlesLibraries: [Movies, TV]
+      ansible.builtin.uri:
+        url: "{{ plugin_url }}"
+        method: POST
+        headers: "{{ jelly_headers }}"
+        body_format: json
+        body: "{{ options.json | combine(text_options) }}"
+        status_code: 204
+      when:
+        - phase == 'configure' and not ansible_check_mode
+        - options.json != (options.json | combine(text_options))
+      no_log: true
+      changed_when: true
+
+    - name: Read all Bazarr language profiles
+      ansible.builtin.uri:
+        url: "{{ endpoints.bazarr }}/api/system/languages/profiles"
+        headers: "{{ bazarr_headers }}"
+      when: phase == 'configure'
+      register: profiles
+      check_mode: false
+      no_log: true
+
+    - name: Refuse to overwrite unexpected profiles in the replace-all API
+      ansible.builtin.assert:
+        that:
+          - profiles.json | length == 1
+          - profiles.json[0].name == 'HomeServer'
+          - profiles.json[0]['items'] | selectattr('language', 'equalto', 'pb') | list | length == 1
+      when: phase == 'configure'
+
+    - name: Keep profile order and exclude only Brazilian Portuguese audio
+      ansible.builtin.set_fact:
+        desired_items: "{{ desired_items | default([]) + [item | combine({'audio_exclude': 'True'}) if item.language == 'pb' else item] }}"
+      loop: "{{ profiles.json[0]['items'] if phase == 'configure' else [] }}"
+      when: phase == 'configure'
+
+    - name: Apply audio exclusion through Bazarr and recalculate missing subtitles
+      ansible.builtin.uri:
+        url: "{{ endpoints.bazarr }}/api/system/settings"
+        method: POST
+        headers: "{{ bazarr_headers }}"
+        body_format: form-urlencoded
+        body:
+          languages-profiles: "{{ [profiles.json[0] | combine({'items': desired_items})] | to_json }}"
+        timeout: 180
+        status_code: 204
+      when:
+        - phase == 'configure' and not ansible_check_mode
+        - desired_items != profiles.json[0]['items']
+      changed_when: true
+      no_log: true
+
+    - name: Read active Jellyfin sessions before doing media I/O
+      ansible.builtin.uri:
+        url: "{{ endpoints.jellyfin }}/Sessions"
+        headers: "{{ jelly_headers }}"
+      register: sessions
+      when: phase in ['pilot', 'schedule'] + scan_jobs
+      no_log: true
+      check_mode: false
+
+    - name: Read active Bazarr tasks before media I/O
+      ansible.builtin.uri:
+        url: "{{ endpoints.bazarr }}/api/system/tasks"
+        headers: "{{ bazarr_headers }}"
+      register: jobs
+      when: phase in ['pilot', 'schedule'] + scan_jobs
+      no_log: true
+      check_mode: false
+
+    - name: Get the Jellyfin extraction task
+      ansible.builtin.uri:
+        url: "{{ endpoints.jellyfin }}/ScheduledTasks"
+        headers: "{{ jelly_headers }}"
+      register: tasks
+      when: phase in ['pilot', 'schedule'] + scan_jobs
+      no_log: true
+      check_mode: false
+
+    - name: Check the local volume and backup window in São Paulo
+      ansible.builtin.command:
+        argv: [python3, -IB, -c, "from zoneinfo import ZoneInfo; import datetime, shutil; print(datetime.datetime.now(ZoneInfo('America/Sao_Paulo')).hour, shutil.disk_usage('/var/lib/rancher/k3s/storage').free)"]
+      register: capacity
+      when: phase in ['pilot', 'schedule'] + scan_jobs
+      check_mode: false
+      changed_when: false
+
+    - name: Avoid playback, concurrent indexers, low storage and the 04h backup
+      vars:
+        extracts: "{{ tasks.json | selectattr('Key', 'defined') | selectattr('Key', 'equalto', 'ExtractSubtitles') | list }}"
+      ansible.builtin.assert:
+        that:
+          - sessions.json | selectattr('NowPlayingItem', 'defined') | selectattr('NowPlayingItem') | list | length == 0
+          - jobs.json.data | selectattr('job_running') | list | length == 0
+          - extracts | length == 1 and extracts[0].State == 'Idle'
+          - capacity.stdout.split()[0] | int not in [2, 3, 4]
+          - capacity.stdout.split()[1] | int > 40 * 1024 ** 3
+      when: phase in ['pilot', 'schedule'] + scan_jobs
+
+    - name: Request one metadata job only
+      ansible.builtin.uri:
+        url: "{{ endpoints.bazarr }}/api/system/tasks"
+        method: POST
+        headers: "{{ bazarr_headers }}"
+        body_format: form-urlencoded
+        body:
+          taskid: "{{ phase }}"
+        status_code: 204
+      when: phase in scan_jobs and not ansible_check_mode
+      no_log: true
+      changed_when: true
+
+    - name: Check the pilot without returning any user media or credentials
+      when: phase == 'pilot' and not ansible_check_mode
+      block:
+        - name: Read a single embedded text track twice on a 4K remux and an episode
+          ansible.builtin.command:
+            argv: [python3, -IB, -c, "{{ lookup('ansible.builtin.file', 'subtitle-pilot.py') }}"]
+            stdin: "{{ {'origin': endpoints.jellyfin, 'headers': jelly_headers} | to_json }}"
+          register: timings
+          no_log: true
+          changed_when: false
+
+        - name: Report only type, codec, size and retrieval times
+          ansible.builtin.debug:
+            msg: "{{ timings.stdout_lines }}"
+      rescue:
+        - name: Surface the failed phase and sanitized diagnostic
+          ansible.builtin.fail:
+            msg: "Pilot failed {{ timings.stdout_lines | default(['No output']) }}"
+
+    - name: Schedule a daily 00h30 to 03h30 BRT window only after resync
+      vars:
+        extract_task: "{{ tasks.json | selectattr('Key', 'defined') | selectattr('Key', 'equalto', 'ExtractSubtitles') | first }}"
+        trigger:
+          Type: DailyTrigger
+          TimeOfDayTicks: 18000000000
+          MaxRuntimeTicks: 108000000000
+      ansible.builtin.uri:
+        url: "{{ endpoints.jellyfin }}/ScheduledTasks/{{ extract_task.Id }}/Triggers"
+        method: POST
+        headers: "{{ jelly_headers }}"
+        body_format: json
+        body: "{{ [trigger] }}"
+        status_code: 204
+      when:
+        - phase == 'schedule' and not ansible_check_mode
+        - >-
+          extract_task.Triggers | length != 1 or
+          extract_task.Triggers[0].Type != trigger.Type or
+          extract_task.Triggers[0].TimeOfDayTicks | default(0) != trigger.TimeOfDayTicks or
+          extract_task.Triggers[0].MaxRuntimeTicks | default(0) != trigger.MaxRuntimeTicks
+      no_log: true
+      changed_when: true
