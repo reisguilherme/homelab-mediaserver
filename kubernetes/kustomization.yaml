@@ -46,6 +46,7 @@ configMapGenerator:
       - homeserver-original.json=apps/config/recyclarr-cfs/sonarr/homeserver-original.json
       - homeserver-dual-ptbr-original.json=apps/config/recyclarr-cfs/sonarr/homeserver-dual-ptbr-original.json
       - homeserver-asc-dual-original.json=apps/config/recyclarr-cfs/sonarr/homeserver-asc-dual-original.json
+      - homeserver-season-pack.json=apps/config/recyclarr-cfs/sonarr/homeserver-season-pack.json
   - name: arr-mcp-config
     files:
       - config.yaml=apps/config/arr-mcp.yaml

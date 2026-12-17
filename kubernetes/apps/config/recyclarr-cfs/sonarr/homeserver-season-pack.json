@@ -1,0 +1,16 @@
+{
+  "trash_id": "homeserver-sonarr-season-pack",
+  "name": "HomeServer Season Pack",
+  "includeCustomFormatWhenRenaming": false,
+  "specifications": [
+    {
+      "name": "Season Pack",
+      "implementation": "ReleaseTypeSpecification",
+      "negate": false,
+      "required": true,
+      "fields": {
+        "value": 3
+      }
+    }
+  ]
+}

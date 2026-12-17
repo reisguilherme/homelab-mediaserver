@@ -237,6 +237,8 @@ sonarr:
     quality_definition:
       type: series
     quality_profiles:
+      # A valid file in Standard or Max Quality stops same-quality CF upgrades.
+      # Missing episodes and higher quality groups remain eligible.
       - name: Standard
         reset_unmatched_scores:
           enabled: true
@@ -245,7 +247,7 @@ sonarr:
         upgrade:
           allowed: true
           until_quality: HomeServer 1080p
-          until_score: 10000
+          until_score: 10
         quality_sort: top
         qualities:
           - name: HomeServer 1080p
@@ -256,7 +258,9 @@ sonarr:
         reset_unmatched_scores:
           enabled: true
         min_format_score: 10
-        min_upgrade_format_score: 1
+        # A typical original pack tops out at 697. Keep the jump from an
+        # original single (up to 297) to PT-BR (1000+) eligible.
+        min_upgrade_format_score: 700
         upgrade:
           allowed: true
           until_quality: HomeServer 1080p
@@ -275,7 +279,7 @@ sonarr:
         upgrade:
           allowed: true
           until_quality: Bluray-2160p Remux
-          until_score: 10000
+          until_score: 10
         quality_sort: top
         qualities:
           - name: Bluray-2160p Remux
@@ -379,6 +383,16 @@ sonarr:
           - name: Max Quality
             score: 7
       # HomeServer custom formats (local GitOps provider)
+      # Within a quality group, prefer whole seasons over singles and PT-BR over packs in Dublado.
+      - trash_ids:
+          - homeserver-sonarr-season-pack
+        assign_scores_to:
+          - name: Standard
+            score: 400
+          - name: Dublado
+            score: 400
+          - name: Max Quality
+            score: 400
       - trash_ids:
           - homeserver-sonarr-bluray
         assign_scores_to:
