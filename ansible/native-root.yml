@@ -87,7 +87,6 @@
     - name: Rotate qBittorrent in place and update only its two existing clients
       no_log: true
       when: not ansible_check_mode
-      tags: [torrent]
       block:
         - name: Check whether qBittorrent already uses the desired password
           ansible.builtin.uri:
@@ -140,7 +139,7 @@
             method: POST
             headers: { Referer: "{{ endpoints.qbittorrent }}/", Cookie: "{{ item }}" }
             status_code: [200, 204, 401, 403]
-          loop: "{{ [verified.cookies_string, qb_probe.cookies_string | default(''), qb_previous.cookies_string | default('')] | unique }}"
+          loop: "{{ [verified.cookies_string | default(''), qb_probe.cookies_string | default(''), qb_previous.cookies_string | default('')] | unique }}"
           when: item | length > 0
 
         - name: Update existing download clients if their saved credentials fail
@@ -153,7 +152,6 @@
     - name: Reconcile the Jellyfin administrator used by the existing Seerr owner
       when: not ansible_check_mode
       no_log: true
-      tags: [jellyfin]
       block:
         - name: Check whether the Jellyfin password has already rotated
           ansible.builtin.uri:
@@ -207,5 +205,5 @@
             headers:
               Authorization: '{{ jelly_authorization }}, Token="{{ item }}"'
             status_code: [204, 401]
-          loop: "{{ [jf_previous.json.AccessToken | default(''), jf_probe.json.AccessToken | default(''), jf_current.json.AccessToken] | unique }}"
+          loop: "{{ [jf_previous.json.AccessToken | default(''), jf_probe.json.AccessToken | default(''), jf_current.json.AccessToken | default('')] | unique }}"
           when: item | length > 0

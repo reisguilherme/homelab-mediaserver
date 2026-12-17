@@ -21,6 +21,9 @@ resources:
   - ingress/ingress.yaml
 
 configMapGenerator:
+  - name: arr-native-auth
+    files:
+      - apps/config/arr_auth.py
   - name: recyclarr-config
     options:
       disableNameSuffixHash: true

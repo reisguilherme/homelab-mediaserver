@@ -27,7 +27,12 @@ spec:
             - name: TZ
               value: America/Sao_Paulo
             - name: DYNACONF_AUTH__TYPE
-              value: "@none"
+              value: "form"
+            - name: DYNACONF_AUTH__USERNAME
+              value: "root"
+            - name: DYNACONF_AUTH__PASSWORD
+              valueFrom:
+                secretKeyRef: { name: mediaserver-secrets, key: BAZARR_PASSWORD_HASH }
             - name: DYNACONF_GENERAL__BASE_URL
               value: '@json ""'
             # Restrict Host to the SSO route, the Kubernetes Service and local diagnostics.

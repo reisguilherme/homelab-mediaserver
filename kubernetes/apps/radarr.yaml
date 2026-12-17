@@ -16,6 +16,28 @@ spec:
         app.kubernetes.io/name: radarr
     spec:
       restartPolicy: Always
+      initContainers:
+        - name: configure-native-auth
+          image: lscr.io/linuxserver/bazarr:1.6.3@sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb
+          command: [/lsiopy/bin/python3, -IB, /run/arr-native-auth/arr_auth.py, radarr]
+          env:
+            - name: ROOT_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: mediaserver-secrets, key: ROOT_PASSWORD}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+            seccompProfile: {type: RuntimeDefault}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 64Mi}
+          volumeMounts:
+            - {name: config, mountPath: /config}
+            - {name: arr-native-auth, mountPath: /run/arr-native-auth, readOnly: true}
       containers:
         - name: radarr
           image: lscr.io/linuxserver/radarr@sha256:adb6c09d6b729ea5e642c99cea35af72702ef476bf4763f153299ac5db9f0b4f # renovate: tag=6.4.4.10685-ls318
@@ -26,11 +48,10 @@ spec:
               value: "1000"
             - name: TZ
               value: America/Sao_Paulo
-            # Restored configs may contain the legacy AuthenticationEnabled override.
             - name: RADARR__AUTH__ENABLED
-              value: "false"
+              value: "true"
             - name: RADARR__AUTH__METHOD
-              value: External
+              value: Forms
             - name: RADARR__AUTH__REQUIRED
               value: Enabled
             - name: RADARR__AUTH__APIKEY
@@ -66,6 +87,9 @@ spec:
             - name: data
               mountPath: /data
       volumes:
+        - name: arr-native-auth
+          configMap:
+            name: arr-native-auth
         - name: config
           persistentVolumeClaim:
             claimName: radarr-config
