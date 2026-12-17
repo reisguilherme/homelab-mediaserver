@@ -1,0 +1,87 @@
+---
+# Run from a clean main before deploying the Bazarr secretKeyRef.
+# Use -e sops_binary=sops.exe on WSL with the Windows Age keyring.
+- name: Provision Jellyfin access for Bazarr independently of arr-mcp
+  hosts: homelab-k3s
+  gather_facts: false
+  vars:
+    source_secret: secrets/mediaserver-secrets.sops.yaml
+    sops_binary: sops
+    client: 'MediaBrowser Client="HomeServer", Device="Ansible", DeviceId="bazarr-provisioning", Version="1.0"'
+  tasks:
+    - name: Discover Jellyfin inside the node
+      become: true
+      ansible.builtin.command:
+        argv: [/usr/local/bin/k3s, kubectl, -n, spoke-mediaserver, get, service, jellyfin, -o, 'jsonpath={.spec.clusterIP}']
+      register: service
+      changed_when: false
+
+    - name: Reconcile the Bazarr integration without exposing keys
+      no_log: true
+      vars:
+        endpoint: "http://{{ service.stdout }}:8096/Auth/Keys"
+        credentials: "{{ (media.stdout | from_json).stringData }}"
+        headers:
+          Authorization: '{{ client }}, Token="{{ credentials.JELLYFIN_API_KEY }}"'
+      block:
+        - name: Read the current Secret only on the controller
+          delegate_to: localhost
+          ansible.builtin.command:
+            chdir: "{{ playbook_dir }}/.."
+            argv: ["{{ sops_binary }}", decrypt, --output-type, json, "{{ source_secret }}"]
+          changed_when: false
+          register: media
+
+        - name: Check for a registered client
+          ansible.builtin.uri:
+            url: "{{ endpoint }}"
+            headers: "{{ headers }}"
+            follow_redirects: none
+            use_proxy: false
+          register: inventory_before
+
+        - name: Register Bazarr once
+          ansible.builtin.uri:
+            url: "{{ endpoint }}?app=Bazarr"
+            headers: "{{ headers }}"
+            follow_redirects: none
+            use_proxy: false
+            method: POST
+            status_code: [200, 204]
+          when: inventory_before.json.Items | selectattr('AppName', 'equalto', 'Bazarr') | list | length == 0
+          changed_when: true
+
+        - name: Read the server-issued key
+          ansible.builtin.uri:
+            url: "{{ endpoint }}"
+            headers: "{{ headers }}"
+            follow_redirects: none
+            use_proxy: false
+          register: inventory_after
+
+        - name: Validate and encrypt the dedicated client
+          vars:
+            matches: "{{ inventory_after.json.Items | selectattr('AppName', 'equalto', 'Bazarr') | list }}"
+          block:
+            - name: Refuse ambiguity or reuse of the arr-mcp key
+              ansible.builtin.assert:
+                that:
+                  - matches | length == 1
+                  - matches[0].AccessToken | length >= 32
+                  - matches[0].AccessToken != credentials.JELLYFIN_API_KEY
+
+            - name: Verify the dedicated key before writing to SOPS
+              ansible.builtin.uri:
+                url: "http://{{ service.stdout }}:8096/System/Info"
+                headers:
+                  Authorization: '{{ client }}, Token="{{ matches[0].AccessToken }}"'
+                follow_redirects: none
+                use_proxy: false
+
+            - name: Save only ciphertext for Git review
+              delegate_to: localhost
+              ansible.builtin.command:
+                chdir: "{{ playbook_dir }}/.."
+                argv: ["{{ sops_binary }}", set, --value-stdin, "{{ source_secret }}", '["stringData"]["JELLYFIN_BAZARR_API_KEY"]']
+                stdin: "{{ matches[0].AccessToken | to_json }}"
+              when: credentials.JELLYFIN_BAZARR_API_KEY | default('') != matches[0].AccessToken
