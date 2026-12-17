@@ -11,16 +11,18 @@ Stack nativa de streaming e automação de mídia para o cluster **K3s + FluxCD*
 |---|---|---|
 | `jellyfin` | Player de mídia com tema Abyss + Intel QuickSync (`/dev/dri`) | `jellyfin.greis.dev.br` + LAN `:8096` \| `/data/media` (**RO**) + `/transcode` NVMe |
 | `seerr` | Portal de pedidos e descoberta | `jellyseerr.greis.dev.br` / `seerr.greis.dev.br` \| SSD PVC (`local-path`) |
-| `radarr` / `sonarr` | Automação de filmes e séries | `radarr.greis.dev.br` / `sonarr.greis.dev.br` (SSO Hub) \| `/data` (**RW**) |
-| `prowlarr` / `byparr` | Indexadores e resolução de desafios Cloudflare | `prowlarr.greis.dev.br` (SSO Hub) / interno `:8191` |
-| `bazarr` | Gerenciamento nativo de legendas | `bazarr.greis.dev.br` (SSO Hub) \| `/data` (**RW**) |
-| `qbittorrent` | Cliente BitTorrent preservando seeding e hardlinks | `qbittorrent.greis.dev.br` (SSO Hub) \| `/data` (**RW**) + porta `6881` |
+| `radarr` / `sonarr` | Automação de filmes e séries | `radarr.greis.dev.br` / `sonarr.greis.dev.br` (Forms) \| `/data` (**RW**) |
+| `prowlarr` / `byparr` | Indexadores e resolução de desafios Cloudflare | `prowlarr.greis.dev.br` (Forms) / interno `:8191` |
+| `bazarr` | Gerenciamento nativo de legendas | `bazarr.greis.dev.br` (formulário) \| `/data` (**RW**) |
+| `qbittorrent` | Cliente BitTorrent preservando seeding e hardlinks | `qbittorrent.greis.dev.br` (WebUI) \| `/data` (**RW**) + porta `6881` |
 | `recyclarr` | CronJob de perfis Trash Guides (1080p + Dual-Áudio/PT-BR) | ConfigMap sincronizado via GitOps |
-| `arr-mcp` | Ponte MCP para `spoke-hermes` (escrita c/ confirmação) e `spoke-dashboard` (leitura) | Interno ClusterIP `:6060` + `media-mcp.greis.dev.br` (SSO Hub) |
+| `arr-mcp` | Ponte MCP para `spoke-hermes` (escrita c/ confirmação) e `spoke-dashboard` (leitura) | Interno ClusterIP `:6060` + `media-mcp.greis.dev.br` (login nativo) |
 
 ## Login nativo e rotação
 
-Na Etapa 1 as rotas internas continuam atrás do Authelia. Cada aplicação também autentica a conta existente `root`. O proprietário de Seerr usa o login Jellyfin vinculado ao mesmo ID. O Bazarr lê o hash Werkzeug do Secret. O arr-mcp mantém tokens MCP distintos das credenciais da interface.
+O Hub restringe os domínios HTTPS à rede privada com `private-network-only` e aplica `security-headers`. Para Radarr, Sonarr, Prowlarr, Bazarr, qBittorrent e arr-mcp, o Ingress do spoke exige a origem da VM 100 com `hub-only` e preserva o esquema HTTPS com `native-https`.
+
+Cada aplicação autentica a conta existente `root`. O proprietário do Seerr usa o login Jellyfin vinculado ao mesmo ID. O Bazarr lê o hash Werkzeug do Secret. O arr-mcp mantém tokens MCP distintos das credenciais da interface.
 
 Para rotacionar, publique primeiro a revisão cifrada de `mediaserver-secrets` com as chaves de API preservadas. No controlador, use a cópia revisada de `main` deste spoke e o inventário da plataforma. Informe como `previous_revision` o SHA completo da revisão anterior, que continha a credencial em vigor. Execute primeiro com `--check`, depois sem esse parâmetro.
 

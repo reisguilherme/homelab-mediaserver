@@ -14,13 +14,15 @@ Este repositório é o **Spoke de Streaming e Automação de Mídia**, executado
 
 1. **Nunca reintroduzir o controlador legado:** Proibido criar proxies intermediários de qBit/Seerr/Jellyfin, leases temporais, recibos SHA-256 ou `restart: 'no'`.
 2. **Semântica POSIX de `/data`:** Writers (`radarr`, `sonarr`, `bazarr`, `qbittorrent`) compartilham `/data` no mesmo filesystem `ext4` para manter hardlinks atômicos; `jellyfin` recebe exclusivamente `/data/media` em modo **read-only**.
-3. **Infra compartilhada pertence ao Hub:** Não versionar aqui configuração de Tailscale, Cloudflare ACME, Authelia ou OpenTofu do Proxmox.
+3. **Fronteira de acesso.** O Hub fornece Tailscale, Cloudflare ACME, roteamento privado e OpenTofu do Proxmox. Mantenha o Ingress administrativo com `hub-only` e `native-https`. Cada serviço valida sua própria conta `root`. O Seerr autentica o proprietário pelo Jellyfin.
 4. **Segredos e higiene:** Segredos vão apenas em `secrets/*.sops.yaml` (base em `secrets/mediaserver-secrets.example.yaml`). Nunca criar `.artifacts/`, `.runtime/`, `.worktrees/` ou `backup/`.
 
 ## Validação Local
 
 ```bash
 node scripts/validate.mjs
+python3 -IB -m unittest discover -s scripts -p test_arr_auth.py
+python3 docker/jellyfin-abyss/prepare.py --check
 node docker/jellyfin-abyss/test-defaults.mjs
 node docker/jellyfin-abyss/test-runtime.mjs docker/jellyfin-abyss/runtime
 ```
