@@ -15,9 +15,23 @@ Em caso de travamento com expiração do timeout, a partir da primeira tentativa
 
 Cada requisição ao navegador na versão 3.0.4 cria seu [próprio contexto do Firefox](https://github.com/ThePhaseless/Byparr/blob/v3.0.4/src/utils.py#L72-L104). A rota [`/health`](https://github.com/ThePhaseless/Byparr/blob/v3.0.4/src/endpoints.py#L30-L58) também inicia um navegador e consulta um serviço externo. Preservar as probes TCP e verificar a função completa separadamente, com carga controlada.
 
-O orçamento de 1.664 MiB inclui a memória usada pelo tmpfs de `/dev/shm`, limitado a 512 MiB. A reserva é de 512 MiB. Com os limites de 1 GiB do Bazarr e 512 MiB do `arr-mcp`, os limites dos serviços somam 9.715 MiB. Um Job de 256 MiB do Recyclarr eleva o total a 9.971 MiB e deixa 269 MiB livres na [quota de 10 GiB](../kubernetes/base/namespace.yaml). Recalcular a soma antes de alterar limites ou permitir sobreposição de pods. A quota não representa memória física garantida.
+O orçamento de 1.664 MiB inclui a memória usada pelo tmpfs de `/dev/shm`, limitado a 512 MiB. A reserva é de 512 MiB.
 
 O kernel pode matar apenas um processo filho sem incrementar os reinícios do pod. Comparar `memory.events` (principalmente `oom_kill`), `memory.peak`, `memory.stat`, o UID do pod e o journal do kernel. Distinguir instâncias de Firefox de processos auxiliares. Diante de recorrência com solicitações sobrepostas, verificar agendamentos simultâneos na origem antes de aumentar a reserva ou o limite. A imagem atual não fornece um ajuste nativo de concorrência no seu ponto de entrada.
+
+## Memória do Jellyfin e do namespace
+
+O [Jellyfin](../kubernetes/apps/jellyfin.yaml) solicita 1 GiB e tem limite de 3.328 MiB. Para reavaliar o limite, alinhar por horário as amostras de `node_memory_MemAvailable_bytes` da VM 200 e de `container_memory_working_set_bytes` do Jellyfin. Somar as duas séries e subtrair o limite proposto para estimar a margem se o Jellyfin ocupar todo o orçamento. Conferir o p05 e o mínimo dessa margem, além de pressão de memória e eventos de OOM. O cálculo é uma estimativa porque o working set pode incluir cache recuperável.
+
+| Orçamento do namespace | Solicitações | Limites |
+|---|---:|---:|
+| Serviços e plugin Intel | 3.245 MiB | 9.971 MiB |
+| Um Job do Recyclarr | 128 MiB | 256 MiB |
+| Total com o Job | 3.373 MiB | 10.227 MiB |
+| [Quota](../kubernetes/base/namespace.yaml) | 4 GiB | 11 GiB |
+| Disponível na quota com o Job | 723 MiB | 1.037 MiB |
+
+Recalcular a soma antes de alterar limites ou permitir sobreposição de pods. A quota não representa memória física garantida.
 
 ## Jellyfin e SQLite
 

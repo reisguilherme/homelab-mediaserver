@@ -22,5 +22,5 @@ metadata:
 spec:
   hard:
     requests.memory: 4Gi
-    limits.memory: 10Gi
+    limits.memory: 11Gi
     persistentvolumeclaims: "16"
