@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 env:
-  RENOVATE_IMAGE: ghcr.io/renovatebot/renovate:45.35.1@sha256:7cab7df70e4161ebee00541cd1d6fc428412b803b5a30e8f8a1a57cefa3bc067
+  RENOVATE_IMAGE: ghcr.io/renovatebot/renovate:45.35.4@sha256:463b89986ff96a1649e0c85ce9154c6f7398a9b7ee261cb3b3f112c492706a12
 
 jobs:
   validate:
